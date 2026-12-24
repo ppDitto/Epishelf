@@ -12,7 +12,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="icons/icon-180.png">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="styles.css?v=1.4">
+  <link rel="stylesheet" href="styles.css?v=1.5">
 </head>
 <body>
   <main class="app-shell">
@@ -89,7 +89,23 @@
     </form>
   </section>
 
+  <section class="sheet export-sheet" id="exportSheet" role="dialog" aria-modal="true" aria-label="选择导出记录">
+    <div class="sheet-handle"></div><button class="sheet-close" data-close aria-label="关闭">×</button>
+    <h2 id="exportTitle">选择导出记录</h2><p class="sheet-subtitle" id="exportSubtitle"></p>
+    <div class="export-toolbar"><span id="exportCount"></span><button type="button" id="toggleExportAll">取消全选</button></div>
+    <div class="export-record-list" id="exportRecordList"></div>
+    <button class="primary-button" id="confirmExport" type="button">导出所选记录</button>
+  </section>
+
+  <section class="sheet export-sheet" id="importSheet" role="dialog" aria-modal="true" aria-label="选择导入记录">
+    <div class="sheet-handle"></div><button class="sheet-close" data-close aria-label="关闭">×</button>
+    <h2>选择导入记录</h2><p class="sheet-subtitle" id="importSubtitle"></p>
+    <div class="export-toolbar"><span id="importCount"></span><button type="button" id="toggleImportAll">取消全选</button></div>
+    <div class="export-record-list" id="importRecordList"></div>
+    <button class="primary-button" id="confirmImport" type="button">导入所选记录</button>
+  </section>
+
   <div class="toast" id="toast" role="status"></div>
-  <script src="app.js?v=1.4"></script>
+  <script src="app.js?v=1.5"></script>
 </body>
 </html>

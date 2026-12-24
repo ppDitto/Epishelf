@@ -10,6 +10,8 @@ let shows = loadShows();
 let deferredInstallPrompt = null;
 let editorPlatformCounts = {};
 let editorWatchedEpisodes = new Set();
+let exportKind = 'backup';
+let pendingImportData = null;
 
 function loadShows() {
   try {
@@ -298,8 +300,34 @@ $('#scheduleForm').onsubmit = event => {
   persist(); render(); closeSheets(); toast(upcomingId ? '上线安排已更新' : '已添加到上线日历');
 };
 
-async function exportData(kind) {
-  const payload = {format:'epishelf',version:2,exportedAt:new Date().toISOString(),kind,shows:shows.map(show => kind === 'shared' ? {...show,watchedEpisodes:undefined} : show)};
+function renderExportSelection() {
+  const selectedIds = new Set($$('#exportRecordList input:checked').map(input => input.value));
+  $('#exportRecordList').innerHTML = shows.map(show => `<label class="export-record"><input type="checkbox" value="${escapeHtml(show.id)}" ${selectedIds.size === 0 || selectedIds.has(show.id) ? 'checked' : ''}><span><b>${escapeHtml(show.title)}</b><small>${escapeHtml(show.platforms.map(platform => platform.name).join(' · ') || '暂无平台')}</small></span></label>`).join('');
+  updateExportSelection();
+  $$('#exportRecordList input').forEach(input => input.onchange = updateExportSelection);
+}
+
+function updateExportSelection() {
+  const inputs = $$('#exportRecordList input');
+  const selected = inputs.filter(input => input.checked).length;
+  $('#exportCount').textContent = `已选择 ${selected}/${inputs.length} 条`;
+  $('#toggleExportAll').textContent = selected === inputs.length ? '取消全选' : '全选';
+}
+
+function openExportSelection(kind) {
+  if (!shows.length) { toast('还没有可以导出的记录'); return; }
+  exportKind = kind;
+  $('#exportTitle').textContent = kind === 'shared' ? '选择分享记录' : '选择备份记录';
+  $('#exportSubtitle').textContent = kind === 'shared' ? '只导出所选记录，不包含个人观看进度' : '导出所选记录的观看进度与排播信息';
+  $('#exportRecordList').innerHTML = '';
+  renderExportSelection();
+  openSheet('#exportSheet');
+}
+
+async function exportData(kind, selectedIds) {
+  const selectedShows = shows.filter(show => selectedIds.includes(show.id));
+  if (!selectedShows.length) { toast('请至少选择一条记录'); return; }
+  const payload = {format:'epishelf',version:2,exportedAt:new Date().toISOString(),kind,shows:selectedShows.map(show => ({...show,watchedEpisodes:kind === 'shared' ? undefined : show.watchedEpisodes,upcoming:show.upcoming.map(item => ({...item,platforms:[...item.platforms]}))}))};
   const filename = kind === 'shared' ? 'Epishelf共享清单.tvtrack' : 'Epishelf完整备份.tvtrack';
   const file = new File([JSON.stringify(payload,null,2)],filename,{type:'application/json'});
   if (navigator.canShare?.({files:[file]})) {
@@ -308,12 +336,55 @@ async function exportData(kind) {
   const url = URL.createObjectURL(file); const link = document.createElement('a'); link.href = url; link.download = filename; link.click(); setTimeout(()=>URL.revokeObjectURL(url),1000); toast('文件已导出');
 }
 
+function readImportFile(file) {
+  return new Promise((resolve,reject) => { const reader=new FileReader(); reader.onload=()=>resolve(String(reader.result || '')); reader.onerror=()=>reject(reader.error); reader.readAsText(file); });
+}
+
+function parseImportData(text) {
+  let source=String(text || '').replace(/^\uFEFF/,'').trim();
+  let data=JSON.parse(source);
+  if (typeof data === 'string') data=JSON.parse(data.replace(/^\uFEFF/,'').trim());
+  if (Array.isArray(data)) return {format:'epishelf',version:1,kind:'backup',shows:data};
+  if (!data || typeof data !== 'object' || !Array.isArray(data.shows)) throw new Error('invalid payload');
+  const format=String(data.format || 'epishelf').toLowerCase();
+  if (!['epishelf','tvtrack'].includes(format)) throw new Error('invalid format');
+  if (!data.shows.every(show => show && typeof show === 'object' && !Array.isArray(show))) throw new Error('invalid shows');
+  return {...data,format,kind:data.kind === 'shared' ? 'shared' : 'backup'};
+}
+
+function updateImportSelection() {
+  const inputs=$$('#importRecordList input');
+  const selected=inputs.filter(input=>input.checked).length;
+  $('#importCount').textContent=`已选择 ${selected}/${inputs.length} 条`;
+  $('#toggleImportAll').textContent=selected === inputs.length ? '取消全选' : '全选';
+}
+
+function openImportSelection(data) {
+  pendingImportData={...data,shows:data.shows.map(normalizeShow)};
+  if (!pendingImportData.shows.length) { pendingImportData=null; toast('这个清单中没有记录'); return; }
+  $('#importSubtitle').textContent=`选择要合并到本机的记录；每条记录会连同上线日历一起导入`;
+  $('#importRecordList').innerHTML=pendingImportData.shows.map((show,index)=>`<label class="export-record"><input type="checkbox" value="${index}" checked><span><b>${escapeHtml(show.title)}</b><small>${escapeHtml(show.platforms.map(platform=>platform.name).join(' · ') || '暂无平台')} · ${show.upcoming.length} 条上线安排</small></span></label>`).join('');
+  $$('#importRecordList input').forEach(input=>input.onchange=updateImportSelection);
+  updateImportSelection(); openSheet('#importSheet');
+}
+
+function importSelectedRecords() {
+  if (!pendingImportData) return;
+  const selected=$$('#importRecordList input:checked').map(input=>pendingImportData.shows[Number(input.value)]).filter(Boolean);
+  if (!selected.length) { toast('请至少选择一条记录'); return; }
+  selected.forEach(incoming => {
+    const index=shows.findIndex(old=>old.id===incoming.id || old.title===incoming.title);
+    if (index < 0) shows.push(incoming);
+    else shows[index]={...shows[index],...incoming,watchedEpisodes:pendingImportData.kind === 'shared' ? shows[index].watchedEpisodes : incoming.watchedEpisodes};
+  });
+  const count=selected.length; pendingImportData=null; persist(); render(); closeSheets(); toast(`已合并 ${count} 条记录及其上线日历`);
+}
+
 $('#importFile').onchange = async event => {
   const file = event.target.files[0]; if (!file) return;
   try {
-    const data = JSON.parse(await file.text()); if (!['epishelf','tvtrack'].includes(data.format) || !Array.isArray(data.shows)) throw new Error();
-    data.shows.map(normalizeShow).forEach(incoming => { const index = shows.findIndex(old => old.id === incoming.id || old.title === incoming.title); if (index < 0) shows.push(incoming); else shows[index] = {...shows[index],...incoming,watchedEpisodes:data.kind === 'shared' ? shows[index].watchedEpisodes : incoming.watchedEpisodes}; });
-    persist(); render(); toast(`已合并 ${data.shows.length} 条记录`);
+    const data = parseImportData(await readImportFile(file));
+    openImportSelection(data);
   } catch (_) { toast('无法识别这个清单文件'); }
   event.target.value = '';
 };
@@ -330,7 +401,11 @@ function toast(message) { const node = $('#toast'); node.textContent = message; 
 $$('.nav-item').forEach(item => item.onclick = () => showPage(item.dataset.page));
 $('#scrim').onclick = closeSheets; $$('[data-close]').forEach(button => button.onclick = closeSheets);
 $('#libraryAdd').onclick = () => openEditor(); $('#calendarAdd').onclick = () => openSchedule();
-$('#searchInput').oninput = renderLibrary; $('#exportShared').onclick = () => exportData('shared'); $('#exportBackup').onclick = () => exportData('backup');
+$('#searchInput').oninput = renderLibrary; $('#exportShared').onclick = () => openExportSelection('shared'); $('#exportBackup').onclick = () => openExportSelection('backup');
+$('#toggleExportAll').onclick = () => { const inputs=$$('#exportRecordList input'); const selectAll=inputs.some(input=>!input.checked); inputs.forEach(input=>{ input.checked=selectAll; }); updateExportSelection(); };
+$('#confirmExport').onclick = async () => { const selectedIds=$$('#exportRecordList input:checked').map(input=>input.value); if (!selectedIds.length) { toast('请至少选择一条记录'); return; } closeSheets(); await exportData(exportKind,selectedIds); };
+$('#toggleImportAll').onclick = () => { const inputs=$$('#importRecordList input'); const selectAll=inputs.some(input=>!input.checked); inputs.forEach(input=>{ input.checked=selectAll; }); updateImportSelection(); };
+$('#confirmImport').onclick = importSelectedRecords;
 document.addEventListener('keydown', event => { if (event.key === 'Escape') closeSheets(); });
 
 if ('serviceWorker' in navigator) {
