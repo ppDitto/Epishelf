@@ -4,14 +4,90 @@ const $$ = selector => [...document.querySelectorAll(selector)];
 const escapeHtml = value => String(value ?? '').replace(/[&<>'"]/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[char]));
 const makeId = () => crypto.randomUUID?.() ?? `show-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 const SAMPLE_IDS = new Set(['sample-1', 'sample-2', 'sample-3']);
-const PLATFORM_OPTIONS = ['CLIFF', 'Novela Play', 'Hitwo', 'Youtube'];
+const TV_LIBRARY_ID = 'library-tv';
+const BOOK_LIBRARY_ID = 'library-books';
+const TV_PLATFORM_OPTIONS = ['CLIFF', 'Novela Play', 'Hitwo', 'Youtube'];
+const BOOK_PLATFORM_OPTIONS = ['晋江', '长佩'];
+const CATEGORY_OPTIONS = [];
+const CUSTOM_PLATFORMS_KEY = 'epishelf-custom-platforms-v1';
+const CUSTOM_CATEGORIES_KEY = 'epishelf-custom-categories-v1';
+const LIBRARIES_KEY = 'epishelf-libraries-v1';
+const ACTIVE_LIBRARY_KEY = 'epishelf-active-library-v1';
 
-let shows = loadShows();
+let libraries = loadLibraries();
+let activeLibraryId = localStorage.getItem(ACTIVE_LIBRARY_KEY);
+if (!libraries.some(library=>library.id===activeLibraryId)) activeLibraryId=libraries[0].id;
+let shows = activeLibrary().shows;
 let deferredInstallPrompt = null;
 let editorPlatformCounts = {};
 let editorWatchedEpisodes = new Set();
+let editorCategories = new Set();
+let customPlatformOptions = loadOptionList(CUSTOM_PLATFORMS_KEY);
+let customCategoryOptions = loadOptionList(CUSTOM_CATEGORIES_KEY);
+let filterPlatforms = new Set();
+let filterCategories = new Set();
 let exportKind = 'backup';
 let pendingImportData = null;
+rememberCustomOptionsFromShows(shows);
+
+function loadOptionList(key) {
+  try { const value=JSON.parse(localStorage.getItem(key)); return Array.isArray(value) ? [...new Set(value.map(String).filter(Boolean))] : []; } catch (_) { return []; }
+}
+
+function persistOptionLists() {
+  localStorage.setItem(CUSTOM_PLATFORMS_KEY,JSON.stringify(customPlatformOptions));
+  localStorage.setItem(CUSTOM_CATEGORIES_KEY,JSON.stringify(customCategoryOptions));
+}
+
+function rememberCustomOptionsFromShows(records) {
+  const builtInPlatforms=[...TV_PLATFORM_OPTIONS,...BOOK_PLATFORM_OPTIONS];
+  const platforms=records.flatMap(show=>(show.platforms || []).map(platform=>platform.name)).filter(name=>name && !builtInPlatforms.includes(name));
+  const categories=records.flatMap(show=>show.categories || []).filter(name=>name && !CATEGORY_OPTIONS.includes(name));
+  customPlatformOptions=[...new Set([...customPlatformOptions,...platforms])];
+  customCategoryOptions=[...new Set([...customCategoryOptions,...categories])];
+  persistOptionLists();
+}
+
+function loadLibraries() {
+  let storedLibraries=[];
+  try {
+    const stored=JSON.parse(localStorage.getItem(LIBRARIES_KEY));
+    if (Array.isArray(stored)) storedLibraries=stored;
+  } catch (_) {}
+  const normalizeRecords=records=>Array.isArray(records) ? records.filter(show=>!SAMPLE_IDS.has(show.id)).map(normalizeShow) : [];
+  let tvShows=[]; let bookShows=[];
+  if (storedLibraries.length) {
+    storedLibraries.forEach((library,index)=>{
+      const records=normalizeRecords(library.shows);
+      const isBook=library.id===BOOK_LIBRARY_ID || /书/.test(String(library.name || ''));
+      if (isBook) bookShows.push(...records); else tvShows.push(...records);
+    });
+  } else tvShows=loadShows();
+  const dedupe=records=>[...new Map(records.map(show=>[show.id,show])).values()];
+  const fixed=[{id:TV_LIBRARY_ID,name:'剧库',shows:dedupe(tvShows)},{id:BOOK_LIBRARY_ID,name:'书库',shows:dedupe(bookShows)}];
+  localStorage.setItem(LIBRARIES_KEY,JSON.stringify(fixed));
+  return fixed;
+}
+
+function activeLibrary() { return libraries.find(library=>library.id===activeLibraryId) || libraries[0]; }
+
+function switchLibrary(id) {
+  if (!libraries.some(library=>library.id===id)) return;
+  persist(); activeLibraryId=id; localStorage.setItem(ACTIVE_LIBRARY_KEY,id); shows=activeLibrary().shows;
+  filterPlatforms.clear(); filterCategories.clear(); $('#searchInput').value=''; render(); renderLibraryManager(); closeSheets();
+}
+
+function persistLibraries() {
+  localStorage.setItem(LIBRARIES_KEY,JSON.stringify(libraries));
+  localStorage.setItem(ACTIVE_LIBRARY_KEY,activeLibraryId);
+}
+
+function renderLibraryManager() {
+  $('#libraryManagerList').innerHTML=libraries.map(library=>`<div class="library-manager-row ${library.id===activeLibraryId?'active':''}"><button type="button" class="library-switch" data-library-id="${escapeHtml(library.id)}"><span>${library.id===activeLibraryId?'✓':'○'}</span><div><b>${escapeHtml(library.name)}</b><small>${library.shows.length} 条记录</small></div></button></div>`).join('');
+  $$('#libraryManagerList [data-library-id]').forEach(button=>button.onclick=()=>switchLibrary(button.dataset.libraryId));
+}
+
+function platformOptionsForActiveLibrary() { return activeLibraryId===BOOK_LIBRARY_ID ? BOOK_PLATFORM_OPTIONS : TV_PLATFORM_OPTIONS; }
 
 function loadShows() {
   try {
@@ -39,7 +115,7 @@ function normalizeShow(show) {
   })).filter(item => dateParts(item.time) && item.platforms.length) : (show.nextTime ? [{id:makeId(),platforms:platforms.map(platform=>platform.name),episode:Math.max(1,Number(show.nextEpisode || 1)),time:show.nextTime}] : []);
   return {
     id: show.id || makeId(), title: String(show.title || '未命名电视剧'),
-    platforms, watchedEpisodes, upcoming
+    platforms, categories:Array.isArray(show.categories) ? [...new Set(show.categories.map(String).filter(Boolean))] : [], watchedEpisodes, upcoming
   };
 }
 
@@ -69,6 +145,8 @@ function toggleWatchedEpisode(show, episode) {
 }
 
 function persist() {
+  activeLibrary().shows=shows;
+  persistLibraries();
   localStorage.setItem(STORAGE_KEY, JSON.stringify(shows));
 }
 
@@ -86,6 +164,7 @@ function formatRelease(value) {
 
 function render() {
   releaseDueEpisodes();
+  $('#activeLibraryName').textContent=activeLibrary().name;
   $('#librarySummary').textContent = `${shows.length} 条记录 · 数据保存在本机`;
   renderLibrary();
   renderCalendar();
@@ -93,21 +172,36 @@ function render() {
 
 function renderLibrary() {
   const query = $('#searchInput').value.trim().toLowerCase();
-  const list = shows.filter(show => !query || show.title.toLowerCase().includes(query));
+  const list = shows.filter(show => {
+    const matchesSearch=!query || show.title.toLowerCase().includes(query);
+    const matchesPlatform=!filterPlatforms.size || show.platforms.some(platform=>filterPlatforms.has(platform.name));
+    const matchesCategory=!filterCategories.size || show.categories.some(category=>filterCategories.has(category));
+    return matchesSearch && matchesPlatform && matchesCategory;
+  });
+  const filterCount=filterPlatforms.size+filterCategories.size;
+  $('#openFilters').classList.toggle('active',filterCount>0);
+  $('#filterBadge').textContent=filterCount ? String(filterCount) : '';
   $('#libraryGrid').innerHTML = list.length ? list.map(show => {
     const current = currentEpisodeCount(show);
     const watched = show.watchedEpisodes.filter(episode => episode <= current).length;
     const next = nextUpcoming(show);
     return `<article class="show-card" data-id="${escapeHtml(show.id)}" role="button" tabindex="0">
       <span class="poster">${escapeHtml(show.title.slice(0,2))}</span>
-      <span class="show-info"><h4>${escapeHtml(show.title)}</h4><span class="platforms">${show.platforms.map(p => `<span class="platform-tag">${escapeHtml(p.name)} ${p.episodes}集</span>`).join('')}</span>
+      <span class="show-info"><h4>${escapeHtml(show.title)}</h4>${show.categories.length ? `<span class="record-categories">${show.categories.map(category=>`<span>${escapeHtml(category)}</span>`).join('')}</span>` : ''}<span class="platforms">${show.platforms.map(p => `<span class="platform-tag">${escapeHtml(p.name)} ${p.episodes}集</span>`).join('')}</span>
       <span class="compact-progress">观看 <b>${watched}/${current}</b></span>
-      <span class="next-release">${next ? `预上线：${escapeHtml(next.platforms.join(' · '))} · ${escapeHtml(formatRelease(next.time))} · 第 ${next.episode} 集` : '暂无预上线记录'}</span></span></article>`;
-  }).join('') : '<div class="empty-state"><b>还没有记录</b><span>点击右上角＋添加第一条</span></div>';
+      <span class="next-release">${next ? `预上线：${escapeHtml(next.platforms.join(' · '))} · ${escapeHtml(formatRelease(next.time))} · 第 ${next.episode} 集` : '暂无预上线记录'}</span></span><button type="button" class="record-delete" data-delete-id="${escapeHtml(show.id)}" aria-label="删除${escapeHtml(show.title)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m-9 0 1 13h10l1-13M10 11v5m4-5v5"/></svg></button></article>`;
+  }).join('') : shows.length ? '<div class="empty-state"><b>没有符合条件的记录</b><span>请修改搜索内容或筛选条件</span></div>' : '<div class="empty-state"><b>还没有记录</b><span>点击右上角＋添加第一条</span></div>';
   $$('.show-card').forEach(card => {
     card.onclick = () => openDetail(card.dataset.id);
     card.onkeydown = event => { if (event.target === card && (event.key === 'Enter' || event.key === ' ')) openDetail(card.dataset.id); };
   });
+  $$('.record-delete').forEach(button => button.onclick = event => { event.stopPropagation(); deleteRecord(button.dataset.deleteId); });
+}
+
+function deleteRecord(id) {
+  const show=shows.find(item=>item.id===id); if (!show) return;
+  if (!confirm(`确定删除《${show.title}》及其上线日历吗？`)) return;
+  shows=shows.filter(item=>item.id!==id); persist(); render(); closeSheets(); toast('记录已删除');
 }
 
 function renderCalendar() {
@@ -129,6 +223,23 @@ function renderCalendar() {
   }).join('');
   $$('.calendar-event').forEach(card => card.onclick = () => openSchedule(card.dataset.id,card.dataset.upcomingId));
 }
+
+function renderFilterChoices() {
+  const platformOptions=[...new Set([...platformOptionsForActiveLibrary(),...customPlatformOptions,...shows.flatMap(show=>show.platforms.map(platform=>platform.name))])];
+  const categoryOptions=[...new Set([...CATEGORY_OPTIONS,...customCategoryOptions,...shows.flatMap(show=>show.categories)])];
+  const renderGroup=(selector,options,selected,type)=>{
+    $(selector).innerHTML=options.map(name=>`<button type="button" class="platform-choice ${selected.has(name)?'selected':''}" data-filter-type="${type}" data-filter-value="${escapeHtml(name)}">${escapeHtml(name)}</button>`).join('') || '<span class="picker-empty">还没有可选项</span>';
+  };
+  renderGroup('#filterPlatformChoices',platformOptions,filterPlatforms,'platform');
+  renderGroup('#filterCategoryChoices',categoryOptions,filterCategories,'category');
+  $$('#filterSheet [data-filter-type]').forEach(button=>button.onclick=()=>{
+    const set=button.dataset.filterType === 'platform' ? filterPlatforms : filterCategories;
+    const value=button.dataset.filterValue; if (set.has(value)) set.delete(value); else set.add(value);
+    button.classList.toggle('selected',set.has(value)); renderLibrary();
+  });
+}
+
+function openFilters() { renderFilterChoices(); openSheet('#filterSheet'); }
 
 function showPage(id) {
   $$('.page').forEach(page => page.classList.toggle('active', page.id === id));
@@ -167,14 +278,17 @@ function openDetail(id) {
 }
 
 function renderPlatformEditor() {
-  $('#platformChoices').innerHTML = PLATFORM_OPTIONS.map(name => `<button type="button" class="platform-choice ${Object.hasOwn(editorPlatformCounts,name) ? 'selected' : ''}" data-platform="${escapeHtml(name)}">${escapeHtml(name)}</button>`).join('') + '<button type="button" class="platform-choice custom-platform-button" id="showCustomPlatform">＋ 自定义平台</button>';
+  const builtInOptions=platformOptionsForActiveLibrary();
+  const options=[...new Set([...builtInOptions,...customPlatformOptions,...Object.keys(editorPlatformCounts)])];
+  $('#platformChoices').innerHTML = options.map(name => `<button type="button" class="platform-choice ${Object.hasOwn(editorPlatformCounts,name) ? 'selected' : ''}" data-platform="${escapeHtml(name)}">${escapeHtml(name)}</button>`).join('') + '<button type="button" class="platform-choice custom-platform-button" id="showCustomPlatform">＋ 自定义平台</button>';
   $$('#platformChoices [data-platform]').forEach(button => button.onclick = () => {
     const name = button.dataset.platform;
     if (Object.hasOwn(editorPlatformCounts,name)) delete editorPlatformCounts[name]; else editorPlatformCounts[name] = 0;
     renderPlatformEditor(); renderWatchedPicker();
   });
+  $$('#platformChoices [data-platform]').forEach(button => { if (!builtInOptions.includes(button.dataset.platform)) bindLongPress(button,()=>removeCustomChoice('platform',button.dataset.platform)); });
   $('#showCustomPlatform').onclick = () => { $('#customPlatformEntry').hidden = false; $('#customPlatformName').focus(); };
-  $('#selectedPlatformRows').innerHTML = Object.entries(editorPlatformCounts).map(([name,count]) => `<div class="platform-count-row"><b>${escapeHtml(name)}</b><span>目前集数</span><div class="round-stepper"><button type="button" data-platform-count="${escapeHtml(name)}" data-change="-1">−</button><input type="number" inputmode="numeric" min="0" step="1" required value="${count}" data-platform-input="${escapeHtml(name)}" aria-label="${escapeHtml(name)}目前集数"><button type="button" data-platform-count="${escapeHtml(name)}" data-change="1">＋</button></div>${PLATFORM_OPTIONS.includes(name) ? '' : `<button type="button" class="remove-custom-platform" data-remove-platform="${escapeHtml(name)}" aria-label="移除${escapeHtml(name)}">×</button>`}</div>`).join('');
+  $('#selectedPlatformRows').innerHTML = Object.entries(editorPlatformCounts).map(([name,count]) => `<div class="platform-count-row"><b>${escapeHtml(name)}</b><span>目前集数</span><div class="round-stepper"><button type="button" data-platform-count="${escapeHtml(name)}" data-change="-1">−</button><input type="number" inputmode="numeric" min="0" step="1" required value="${count}" data-platform-input="${escapeHtml(name)}" aria-label="${escapeHtml(name)}目前集数"><button type="button" data-platform-count="${escapeHtml(name)}" data-change="1">＋</button></div>${builtInOptions.includes(name) ? '' : `<button type="button" class="remove-custom-platform" data-remove-platform="${escapeHtml(name)}" aria-label="移除${escapeHtml(name)}">×</button>`}</div>`).join('');
   $$('#selectedPlatformRows [data-platform-count]').forEach(button => button.onclick = () => {
     const name = button.dataset.platformCount;
     editorPlatformCounts[name] = Math.max(0, editorPlatformCounts[name] + Number(button.dataset.change));
@@ -190,12 +304,47 @@ function renderPlatformEditor() {
   });
 }
 
+function bindLongPress(button,callback) {
+  let timer=null; let fired=false;
+  const cancel=()=>{ clearTimeout(timer); timer=null; };
+  button.addEventListener('pointerdown',event=>{ if (event.button !== undefined && event.button !== 0) return; fired=false; timer=setTimeout(()=>{ fired=true; callback(); },650); });
+  ['pointerup','pointercancel','pointerleave'].forEach(type=>button.addEventListener(type,cancel));
+  button.addEventListener('click',event=>{ if (!fired) return; event.preventDefault(); event.stopImmediatePropagation(); fired=false; },true);
+  button.addEventListener('contextmenu',event=>event.preventDefault());
+}
+
+function removeCustomChoice(type,name) {
+  const label=type === 'platform' ? '平台' : '题材';
+  if (!confirm(`从可选项中删除“${name}”${label}吗？已保存的其他记录不会改变。`)) return;
+  if (type === 'platform') { customPlatformOptions=customPlatformOptions.filter(item=>item!==name); delete editorPlatformCounts[name]; renderPlatformEditor(); renderWatchedPicker(); }
+  else { customCategoryOptions=customCategoryOptions.filter(item=>item!==name); editorCategories.delete(name); renderCategoryEditor(); }
+  persistOptionLists(); toast(`已删除自定义${label}`);
+}
+
 function addCustomPlatform() {
   const input = $('#customPlatformName'); const name = input.value.trim();
   if (!name) { toast('请输入平台名称'); input.focus(); return; }
   if (Object.hasOwn(editorPlatformCounts,name)) { toast('这个平台已经添加'); input.focus(); return; }
-  editorPlatformCounts[name] = 0; input.value = ''; $('#customPlatformEntry').hidden = true;
+  editorPlatformCounts[name] = 0; if (!platformOptionsForActiveLibrary().includes(name) && !customPlatformOptions.includes(name)) customPlatformOptions.push(name); persistOptionLists(); input.value = ''; $('#customPlatformEntry').hidden = true;
   renderPlatformEditor(); renderWatchedPicker();
+}
+
+function renderCategoryEditor() {
+  const options=[...new Set([...CATEGORY_OPTIONS,...customCategoryOptions,...editorCategories])];
+  $('#categoryChoices').innerHTML=options.map(name=>`<button type="button" class="platform-choice ${editorCategories.has(name)?'selected':''}" data-category="${escapeHtml(name)}">${escapeHtml(name)}</button>`).join('')+'<button type="button" class="platform-choice custom-platform-button" id="showCustomCategory">＋ 自定义题材</button>';
+  $$('#categoryChoices [data-category]').forEach(button=>{
+    button.onclick=()=>{ const name=button.dataset.category; if (editorCategories.has(name)) editorCategories.delete(name); else editorCategories.add(name); renderCategoryEditor(); };
+    if (!CATEGORY_OPTIONS.includes(button.dataset.category)) bindLongPress(button,()=>removeCustomChoice('category',button.dataset.category));
+  });
+  $('#showCustomCategory').onclick=()=>{ $('#customCategoryEntry').hidden=false; $('#customCategoryName').focus(); };
+}
+
+function addCustomCategory() {
+  const input=$('#customCategoryName'); const name=input.value.trim();
+  if (!name) { toast('请输入题材名称'); input.focus(); return; }
+  if (editorCategories.has(name)) { toast('这个题材已经选择'); input.focus(); return; }
+  editorCategories.add(name); if (!CATEGORY_OPTIONS.includes(name) && !customCategoryOptions.includes(name)) customCategoryOptions.push(name); persistOptionLists();
+  input.value=''; $('#customCategoryEntry').hidden=true; renderCategoryEditor();
 }
 
 function renderWatchedPicker() {
@@ -217,12 +366,17 @@ function toInputDate(value) {
 
 function openEditor(show = null) {
   const form = $('#editorForm'); form.reset();
+  const isBookLibrary=activeLibraryId===BOOK_LIBRARY_ID;
+  $('#recordTitleLabel').textContent=isBookLibrary ? '书名' : '剧名';
+  $('#recordTitleInput').placeholder=isBookLibrary ? '输入书名' : '输入剧名';
   $('#editorTitle').textContent = show ? '编辑记录' : '添加记录';
   form.elements.id.value = show?.id ?? ''; form.elements.title.value = show?.title ?? '';
   editorPlatformCounts = Object.fromEntries((show?.platforms || []).map(platform => [platform.name,platform.episodes]));
   editorWatchedEpisodes = new Set(show?.watchedEpisodes || []);
+  editorCategories = new Set(show?.categories || []);
   $('#customPlatformEntry').hidden = true; $('#customPlatformName').value = '';
-  renderPlatformEditor(); renderWatchedPicker();
+  $('#customCategoryEntry').hidden = true; $('#customCategoryName').value = '';
+  renderPlatformEditor(); renderCategoryEditor(); renderWatchedPicker();
   openSheet('#editorSheet');
 }
 
@@ -233,7 +387,7 @@ $('#editorForm').onsubmit = event => {
   const existing = shows.find(show => show.id === id);
   const selectedPlatforms = Object.keys(editorPlatformCounts);
   const upcoming = (existing?.upcoming || []).map(item => ({...item,platforms:item.platforms.filter(name=>selectedPlatforms.includes(name))})).filter(item=>item.platforms.length);
-  const next = normalizeShow({id,title:form.elements.title.value.trim(),platforms:Object.entries(editorPlatformCounts).map(([name,episodes])=>({name,episodes})),watchedEpisodes:[...editorWatchedEpisodes],upcoming});
+  const next = normalizeShow({id,title:form.elements.title.value.trim(),platforms:Object.entries(editorPlatformCounts).map(([name,episodes])=>({name,episodes})),categories:[...editorCategories],watchedEpisodes:[...editorWatchedEpisodes],upcoming});
   const index = shows.findIndex(show => show.id === id); if (index < 0) shows.unshift(next); else shows[index] = next;
   persist(); render(); closeSheets(); toast('已保存');
 };
@@ -280,6 +434,8 @@ function openSchedule(showId = null,upcomingId = null) {
 $('#scheduleShow').onchange = () => renderSchedulePlatforms();
 $('#addCustomPlatform').onclick = addCustomPlatform;
 $('#customPlatformName').onkeydown = event => { if (event.key === 'Enter') { event.preventDefault(); addCustomPlatform(); } };
+$('#addCustomCategory').onclick = addCustomCategory;
+$('#customCategoryName').onkeydown = event => { if (event.key === 'Enter') { event.preventDefault(); addCustomCategory(); } };
 $('#scheduleDelete').onclick = () => {
   const form=$('#scheduleForm'); deleteUpcoming(form.elements.originalShowId.value,form.elements.upcomingId.value);
 };
@@ -301,33 +457,35 @@ $('#scheduleForm').onsubmit = event => {
 };
 
 function renderExportSelection() {
-  const selectedIds = new Set($$('#exportRecordList input:checked').map(input => input.value));
-  $('#exportRecordList').innerHTML = shows.map(show => `<label class="export-record"><input type="checkbox" value="${escapeHtml(show.id)}" ${selectedIds.size === 0 || selectedIds.has(show.id) ? 'checked' : ''}><span><b>${escapeHtml(show.title)}</b><small>${escapeHtml(show.platforms.map(platform => platform.name).join(' · ') || '暂无平台')}</small></span></label>`).join('');
+  const selectedKeys = new Set($$('#exportRecordList .export-record input:checked').map(input => input.value));
+  $('#exportRecordList').innerHTML = libraries.map(library => `<section class="export-library-group"><label class="export-library-header"><input type="checkbox" data-export-library="${escapeHtml(library.id)}" checked><span><b>${escapeHtml(library.name)}</b><small>${library.shows.length} 条记录</small></span></label><div>${library.shows.length ? library.shows.map(show => { const key=`${library.id}|${show.id}`; return `<label class="export-record"><input type="checkbox" data-library-id="${escapeHtml(library.id)}" value="${escapeHtml(key)}" ${selectedKeys.size === 0 || selectedKeys.has(key) ? 'checked' : ''}><span><b>${escapeHtml(show.title)}</b><small>${escapeHtml(show.platforms.map(platform => platform.name).join(' · ') || '暂无平台')}</small></span></label>`; }).join('') : '<span class="export-library-empty">暂无记录</span>'}</div></section>`).join('');
   updateExportSelection();
-  $$('#exportRecordList input').forEach(input => input.onchange = updateExportSelection);
+  $$('#exportRecordList .export-record input').forEach(input => input.onchange = updateExportSelection);
+  $$('#exportRecordList [data-export-library]').forEach(input => input.onchange = () => { $$(`#exportRecordList .export-record input[data-library-id="${input.dataset.exportLibrary}"]`).forEach(record=>{ record.checked=input.checked; }); updateExportSelection(); });
 }
 
 function updateExportSelection() {
-  const inputs = $$('#exportRecordList input');
+  const inputs = $$('#exportRecordList .export-record input');
   const selected = inputs.filter(input => input.checked).length;
   $('#exportCount').textContent = `已选择 ${selected}/${inputs.length} 条`;
   $('#toggleExportAll').textContent = selected === inputs.length ? '取消全选' : '全选';
+  $$('#exportRecordList [data-export-library]').forEach(group=>{ const records=$$(`#exportRecordList .export-record input[data-library-id="${group.dataset.exportLibrary}"]`); group.checked=records.length>0 && records.every(input=>input.checked); group.indeterminate=records.some(input=>input.checked) && !records.every(input=>input.checked); });
 }
 
 function openExportSelection(kind) {
-  if (!shows.length) { toast('还没有可以导出的记录'); return; }
+  if (!libraries.some(library=>library.shows.length)) { toast('还没有可以导出的记录'); return; }
   exportKind = kind;
   $('#exportTitle').textContent = kind === 'shared' ? '选择分享记录' : '选择备份记录';
-  $('#exportSubtitle').textContent = kind === 'shared' ? '只导出所选记录，不包含个人观看进度' : '导出所选记录的观看进度与排播信息';
+  $('#exportSubtitle').textContent = kind === 'shared' ? '可按剧库、书库选择；不包含个人观看进度' : '可跨剧库、书库选择记录，并包含排播信息';
   $('#exportRecordList').innerHTML = '';
   renderExportSelection();
   openSheet('#exportSheet');
 }
 
-async function exportData(kind, selectedIds) {
-  const selectedShows = shows.filter(show => selectedIds.includes(show.id));
+async function exportData(kind, selectedKeys) {
+  const selectedShows=libraries.flatMap(library=>library.shows.filter(show=>selectedKeys.includes(`${library.id}|${show.id}`)).map(show=>({library,show})));
   if (!selectedShows.length) { toast('请至少选择一条记录'); return; }
-  const payload = {format:'epishelf',version:2,exportedAt:new Date().toISOString(),kind,shows:selectedShows.map(show => ({...show,watchedEpisodes:kind === 'shared' ? undefined : show.watchedEpisodes,upcoming:show.upcoming.map(item => ({...item,platforms:[...item.platforms]}))}))};
+  const payload = {format:'epishelf',version:3,exportedAt:new Date().toISOString(),kind,shows:selectedShows.map(({library,show}) => ({...show,libraryId:library.id,libraryName:library.name,watchedEpisodes:kind === 'shared' ? undefined : show.watchedEpisodes,upcoming:show.upcoming.map(item => ({...item,platforms:[...item.platforms]}))}))};
   const now = new Date(); const pad = number => String(number).padStart(2,'0');
   const filename = `${now.getFullYear()}${pad(now.getMonth()+1)}${pad(now.getDate())}${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}.tvtrack`;
   const file = new File([JSON.stringify(payload,null,2)],filename,{type:'application/json'});
@@ -360,11 +518,18 @@ function updateImportSelection() {
   $('#toggleImportAll').textContent=selected === inputs.length ? '取消全选' : '全选';
 }
 
+function importLibraryId(source) {
+  if (source.libraryId===BOOK_LIBRARY_ID || /书/.test(String(source.libraryName || ''))) return BOOK_LIBRARY_ID;
+  if (source.libraryId===TV_LIBRARY_ID || /剧/.test(String(source.libraryName || ''))) return TV_LIBRARY_ID;
+  const platforms=Array.isArray(source.platforms) ? source.platforms.map(platform=>String(platform?.name || '')) : [];
+  return platforms.some(name=>BOOK_PLATFORM_OPTIONS.includes(name)) ? BOOK_LIBRARY_ID : TV_LIBRARY_ID;
+}
+
 function openImportSelection(data) {
-  pendingImportData={...data,shows:data.shows.map(normalizeShow)};
+  pendingImportData={...data,shows:data.shows.map(source=>({show:normalizeShow(source),libraryId:importLibraryId(source)}))};
   if (!pendingImportData.shows.length) { pendingImportData=null; toast('这个清单中没有记录'); return; }
-  $('#importSubtitle').textContent=`选择要合并到本机的记录；每条记录会连同上线日历一起导入`;
-  $('#importRecordList').innerHTML=pendingImportData.shows.map((show,index)=>`<label class="export-record"><input type="checkbox" value="${index}" checked><span><b>${escapeHtml(show.title)}</b><small>${escapeHtml(show.platforms.map(platform=>platform.name).join(' · ') || '暂无平台')} · ${show.upcoming.length} 条上线安排</small></span></label>`).join('');
+  $('#importSubtitle').textContent=`记录会自动匹配到剧库或书库，并连同上线日历一起导入`;
+  $('#importRecordList').innerHTML=pendingImportData.shows.map(({show,libraryId},index)=>`<label class="export-record"><input type="checkbox" value="${index}" checked><span><b>${escapeHtml(show.title)} <em class="import-library-badge">${libraryId===BOOK_LIBRARY_ID?'书库':'剧库'}</em></b><small>${escapeHtml(show.platforms.map(platform=>platform.name).join(' · ') || '暂无平台')} · ${show.upcoming.length} 条上线安排</small></span></label>`).join('');
   $$('#importRecordList input').forEach(input=>input.onchange=updateImportSelection);
   updateImportSelection(); openSheet('#importSheet');
 }
@@ -373,12 +538,14 @@ function importSelectedRecords() {
   if (!pendingImportData) return;
   const selected=$$('#importRecordList input:checked').map(input=>pendingImportData.shows[Number(input.value)]).filter(Boolean);
   if (!selected.length) { toast('请至少选择一条记录'); return; }
-  selected.forEach(incoming => {
-    const index=shows.findIndex(old=>old.id===incoming.id || old.title===incoming.title);
-    if (index < 0) shows.push(incoming);
-    else shows[index]={...shows[index],...incoming,watchedEpisodes:pendingImportData.kind === 'shared' ? shows[index].watchedEpisodes : incoming.watchedEpisodes};
+  selected.forEach(({show:incoming,libraryId}) => {
+    const target=libraries.find(library=>library.id===libraryId);
+    const index=target.shows.findIndex(old=>old.id===incoming.id || old.title===incoming.title);
+    if (index < 0) target.shows.push(incoming);
+    else target.shows[index]={...target.shows[index],...incoming,watchedEpisodes:pendingImportData.kind === 'shared' ? target.shows[index].watchedEpisodes : incoming.watchedEpisodes};
   });
-  const count=selected.length; pendingImportData=null; persist(); render(); closeSheets(); toast(`已合并 ${count} 条记录及其上线日历`);
+  rememberCustomOptionsFromShows(selected.map(item=>item.show));
+  const count=selected.length; pendingImportData=null; persistLibraries(); shows=activeLibrary().shows; localStorage.setItem(STORAGE_KEY,JSON.stringify(shows)); render(); closeSheets(); toast(`已自动匹配并导入 ${count} 条记录`);
 }
 
 $('#importFile').onchange = async event => {
@@ -402,9 +569,13 @@ function toast(message) { const node = $('#toast'); node.textContent = message; 
 $$('.nav-item').forEach(item => item.onclick = () => showPage(item.dataset.page));
 $('#scrim').onclick = closeSheets; $$('[data-close]').forEach(button => button.onclick = closeSheets);
 $('#libraryAdd').onclick = () => openEditor(); $('#calendarAdd').onclick = () => openSchedule();
+$('#openLibraryManager').onclick = () => { renderLibraryManager(); openSheet('#libraryManagerSheet'); };
 $('#searchInput').oninput = renderLibrary; $('#exportShared').onclick = () => openExportSelection('shared'); $('#exportBackup').onclick = () => openExportSelection('backup');
-$('#toggleExportAll').onclick = () => { const inputs=$$('#exportRecordList input'); const selectAll=inputs.some(input=>!input.checked); inputs.forEach(input=>{ input.checked=selectAll; }); updateExportSelection(); };
-$('#confirmExport').onclick = async () => { const selectedIds=$$('#exportRecordList input:checked').map(input=>input.value); if (!selectedIds.length) { toast('请至少选择一条记录'); return; } closeSheets(); await exportData(exportKind,selectedIds); };
+$('#openFilters').onclick = openFilters;
+$('#clearFilters').onclick = () => { filterPlatforms.clear(); filterCategories.clear(); renderFilterChoices(); renderLibrary(); };
+$('#applyFilters').onclick = closeSheets;
+$('#toggleExportAll').onclick = () => { const inputs=$$('#exportRecordList .export-record input'); const selectAll=inputs.some(input=>!input.checked); inputs.forEach(input=>{ input.checked=selectAll; }); updateExportSelection(); };
+$('#confirmExport').onclick = async () => { const selectedKeys=$$('#exportRecordList .export-record input:checked').map(input=>input.value); if (!selectedKeys.length) { toast('请至少选择一条记录'); return; } closeSheets(); await exportData(exportKind,selectedKeys); };
 $('#toggleImportAll').onclick = () => { const inputs=$$('#importRecordList input'); const selectAll=inputs.some(input=>!input.checked); inputs.forEach(input=>{ input.checked=selectAll; }); updateImportSelection(); };
 $('#confirmImport').onclick = importSelectedRecords;
 document.addEventListener('keydown', event => { if (event.key === 'Escape') closeSheets(); });

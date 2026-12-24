@@ -12,7 +12,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="icons/icon-180.png">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="styles.css?v=1.6">
+  <link rel="stylesheet" href="styles.css?v=1.7">
 </head>
 <body>
   <main class="app-shell">
@@ -26,10 +26,10 @@
 
     <section class="page active" id="libraryPage">
       <div class="page-heading heading-row">
-        <div><span class="page-kicker">EPISHELF</span><h1>库</h1><p id="librarySummary"></p></div>
+        <div><span class="page-kicker">EPISHELF</span><button class="library-title-button" id="openLibraryManager" type="button"><span id="activeLibraryName">默认库</span><em>⌄</em></button><p id="librarySummary"></p></div>
         <button class="header-add" id="libraryAdd" aria-label="添加记录">＋</button>
       </div>
-      <label class="search"><span>⌕</span><input id="searchInput" type="search" placeholder="搜索记录" autocomplete="off"></label>
+      <div class="library-tools"><label class="search"><span>⌕</span><input id="searchInput" type="search" placeholder="搜索记录" autocomplete="off"></label><button class="filter-button" id="openFilters" type="button">筛选<span id="filterBadge"></span></button></div>
       <div class="library-progress-list" id="libraryGrid"></div>
     </section>
 
@@ -46,7 +46,7 @@
     </section>
 
     <nav class="bottom-nav" aria-label="主导航">
-      <button class="nav-item active" data-page="libraryPage"><span>▤</span><small>剧库</small></button>
+      <button class="nav-item active" data-page="libraryPage"><span>▤</span><small>库</small></button>
       <button class="nav-item" data-page="calendarPage"><span>□</span><small>上线日历</small></button>
       <button class="nav-item" data-page="sharePage"><span>⇄</span><small>导入导出</small></button>
     </nav>
@@ -63,11 +63,14 @@
     <h2 id="editorTitle">添加记录</h2><p class="sheet-subtitle">记录播放平台和个人观看进度</p>
     <form id="editorForm">
       <input type="hidden" name="id">
-      <label class="field"><b>剧名</b><input required name="title" placeholder="输入剧名" maxlength="40"></label>
-      <div class="form-section-title"><b>播放平台（可多选）</b></div>
+      <label class="field"><b id="recordTitleLabel">剧名</b><input required id="recordTitleInput" name="title" placeholder="输入剧名" maxlength="40"></label>
+      <div class="form-section-title"><b>播放平台（可多选）</b><small>长按自定义平台可删除</small></div>
       <div class="platform-choices" id="platformChoices"></div>
       <div class="custom-platform-entry" id="customPlatformEntry" hidden><input id="customPlatformName" type="text" maxlength="30" placeholder="输入自定义平台名称"><button id="addCustomPlatform" type="button">添加</button></div>
       <div class="selected-platforms" id="selectedPlatformRows"></div>
+      <div class="form-section-title"><b>题材（可多选）</b><small>长按自定义题材可删除</small></div>
+      <div class="platform-choices" id="categoryChoices"></div>
+      <div class="custom-platform-entry" id="customCategoryEntry" hidden><input id="customCategoryName" type="text" maxlength="30" placeholder="输入自定义题材名称"><button id="addCustomCategory" type="button">添加</button></div>
       <div class="form-section-title"><b>已看</b><small>点击集数切换观看状态</small></div>
       <div class="episode-picker" id="watchedEpisodePicker"></div>
       <button class="primary-button" type="submit">保存</button>
@@ -105,7 +108,21 @@
     <button class="primary-button" id="confirmImport" type="button">导入所选记录</button>
   </section>
 
+  <section class="sheet filter-sheet" id="filterSheet" role="dialog" aria-modal="true" aria-label="筛选记录">
+    <div class="sheet-handle"></div><button class="sheet-close" data-close aria-label="关闭">×</button>
+    <h2>筛选记录</h2><p class="sheet-subtitle">同一组选中任意一项即可匹配；平台与题材同时选择时需同时符合</p>
+    <div class="form-section-title"><b>播放平台</b></div><div class="platform-choices" id="filterPlatformChoices"></div>
+    <div class="form-section-title"><b>题材</b></div><div class="platform-choices" id="filterCategoryChoices"></div>
+    <div class="filter-actions"><button class="secondary-button" id="clearFilters" type="button">清除筛选</button><button class="primary-button" id="applyFilters" type="button">完成</button></div>
+  </section>
+
+  <section class="sheet library-manager-sheet" id="libraryManagerSheet" role="dialog" aria-modal="true" aria-label="管理库">
+    <div class="sheet-handle"></div><button class="sheet-close" data-close aria-label="关闭">×</button>
+    <h2>切换库</h2><p class="sheet-subtitle">剧库和书库分别保存记录与上线日历</p>
+    <div class="library-manager-list" id="libraryManagerList"></div>
+  </section>
+
   <div class="toast" id="toast" role="status"></div>
-  <script src="app.js?v=1.6"></script>
+  <script src="app.js?v=1.7"></script>
 </body>
 </html>
