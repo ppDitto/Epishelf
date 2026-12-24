@@ -111,7 +111,7 @@ function renderLibrary() {
 function renderCalendar() {
   const today = new Date();
   const scheduled = shows.flatMap(show => show.upcoming.map(item => ({show,item}))).filter(entry => dateParts(entry.item.time)).sort((a,b) => new Date(a.item.time) - new Date(b.item.time));
-  if (!scheduled.length) { $('#calendarList').innerHTML = '<div class="empty-state"><b>还没有排播记录</b><span>编辑电视剧即可添加预计上线时间</span></div>'; return; }
+  if (!scheduled.length) { $('#calendarList').innerHTML = '<div class="empty-state"><b>还没有排播记录</b><span>添加库记录即可添加预计上线时间</span></div>'; return; }
   const groups = new Map();
   scheduled.forEach(entry => {
     const date = new Date(entry.item.time); const key = `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
@@ -310,6 +310,19 @@ $('#libraryAdd').onclick = () => openEditor(); $('#calendarAdd').onclick = openS
 $('#searchInput').oninput = renderLibrary; $('#exportShared').onclick = () => exportData('shared'); $('#exportBackup').onclick = () => exportData('backup');
 document.addEventListener('keydown', event => { if (event.key === 'Escape') closeSheets(); });
 
-if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('./service-worker.js'));
+if ('serviceWorker' in navigator) {
+  let refreshingForUpdate = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (refreshingForUpdate) return;
+    refreshingForUpdate = true;
+    window.location.reload();
+  });
+  window.addEventListener('load', async () => {
+    try {
+      const registration = await navigator.serviceWorker.register('./service-worker.js');
+      await registration.update();
+    } catch (_) {}
+  });
+}
 render();
 setInterval(() => { if (releaseDueEpisodes()) render(); }, 30000);
