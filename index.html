@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#fff9e9">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Epishelf">
+  <meta name="description" content="本机保存的简约追剧记录与上线日历">
+  <title>Epishelf</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main class="app-shell">
+    <section class="page" id="calendarPage">
+      <div class="page-heading heading-row">
+        <div><span class="page-kicker">排播</span><h1>上线日历</h1><p>查看各平台预计上线时间</p></div>
+        <button class="header-add" id="calendarAdd" aria-label="添加上线安排">＋</button>
+      </div>
+      <div class="week-strip" id="weekStrip"></div>
+      <div class="calendar-list" id="calendarList"></div>
+    </section>
+
+    <section class="page active" id="libraryPage">
+      <div class="page-heading heading-row">
+        <div><span class="page-kicker">EPISHELF</span><h1>我的剧库</h1><p id="librarySummary"></p></div>
+        <button class="header-add" id="libraryAdd" aria-label="添加记录">＋</button>
+      </div>
+      <label class="search"><span>⌕</span><input id="searchInput" type="search" placeholder="搜索电视剧" autocomplete="off"></label>
+      <div class="library-progress-list" id="libraryGrid"></div>
+    </section>
+
+    <section class="page" id="sharePage">
+      <div class="page-heading"><span class="page-kicker">数据</span><h1>导入与导出</h1><p>不登录，也能把清单发给朋友</p></div>
+      <div class="share-illustration"><div class="file-card">TV<small>追剧清单</small></div><i></i><div class="friend">☺</div></div>
+      <div class="setting-card">
+        <button class="setting-row" id="exportShared"><span class="setting-icon mint">↗</span><div><b>分享公共清单</b><small>不包含个人观看记录</small></div><em>›</em></button>
+        <button class="setting-row" id="exportBackup"><span class="setting-icon lilac">▣</span><div><b>导出完整备份</b><small>包含观看进度与排播信息</small></div><em>›</em></button>
+        <label class="setting-row file-label"><span class="setting-icon peach">↓</span><div><b>导入清单文件</b><small>确认后合并，不会直接覆盖</small></div><em>›</em><input type="file" id="importFile" accept=".tvtrack,.json,application/json"></label>
+        <button class="setting-row" id="installApp"><span class="setting-icon install-icon">＋</span><div><b>安装 Epishelf</b><small id="installHint">添加到手机主屏幕或电脑桌面</small></div><em>›</em></button>
+      </div>
+      <div class="privacy-note"><b>数据只保存在当前设备</b><p>换手机、换电脑或清理浏览器数据前，请先导出完整备份，再在新设备导入。</p></div>
+    </section>
+
+    <nav class="bottom-nav" aria-label="主导航">
+      <button class="nav-item active" data-page="libraryPage"><span>▤</span><small>剧库</small></button>
+      <button class="nav-item" data-page="calendarPage"><span>□</span><small>上线日历</small></button>
+      <button class="nav-item" data-page="sharePage"><span>⇄</span><small>导入导出</small></button>
+    </nav>
+  </main>
+
+  <div class="scrim" id="scrim"></div>
+  <section class="sheet" id="detailSheet" role="dialog" aria-modal="true" aria-label="电视剧详情">
+    <div class="sheet-handle"></div><button class="sheet-close" data-close aria-label="关闭">×</button>
+    <div id="detailContent"></div>
+  </section>
+
+  <section class="sheet editor-sheet" id="editorSheet" role="dialog" aria-modal="true" aria-label="添加或编辑记录">
+    <div class="sheet-handle"></div><button class="sheet-close" data-close aria-label="关闭">×</button>
+    <h2 id="editorTitle">添加记录</h2><p class="sheet-subtitle">记录播放平台和个人观看进度</p>
+    <form id="editorForm">
+      <input type="hidden" name="id">
+      <label class="field">剧名<input required name="title" placeholder="输入剧名" maxlength="40"></label>
+      <div class="form-section-title"><b>播放平台（可多选）</b></div>
+      <div class="platform-choices" id="platformChoices"></div>
+      <div class="selected-platforms" id="selectedPlatformRows"></div>
+      <div class="form-section-title"><b>已看</b><small>点击集数切换观看状态</small></div>
+      <div class="episode-picker" id="watchedEpisodePicker"></div>
+      <button class="primary-button" type="submit">保存</button>
+    </form>
+  </section>
+
+  <section class="sheet schedule-sheet" id="scheduleSheet" role="dialog" aria-modal="true" aria-label="添加上线安排">
+    <div class="sheet-handle"></div><button class="sheet-close" data-close aria-label="关闭">×</button>
+    <h2>添加上线安排</h2><p class="sheet-subtitle">从剧库选择记录，再填写上线集数与时间</p>
+    <form id="scheduleForm">
+      <label class="field">剧名<select required name="showId" id="scheduleShow"></select></label>
+      <div class="form-section-title"><b>播放平台（可多选）</b></div>
+      <div class="platform-choices" id="schedulePlatformChoices"></div>
+      <label class="field compact-number-field"><span>上线集数</span><input required name="episode" type="number" inputmode="numeric" min="1" value="1"></label>
+      <label class="field">上线时间<input required name="time" type="datetime-local"></label>
+      <button class="primary-button" type="submit">添加到日历</button>
+    </form>
+  </section>
+
+  <div class="toast" id="toast" role="status"></div>
+  <script src="app.js"></script>
+</body>
+</html>
