@@ -328,7 +328,8 @@ async function exportData(kind, selectedIds) {
   const selectedShows = shows.filter(show => selectedIds.includes(show.id));
   if (!selectedShows.length) { toast('请至少选择一条记录'); return; }
   const payload = {format:'epishelf',version:2,exportedAt:new Date().toISOString(),kind,shows:selectedShows.map(show => ({...show,watchedEpisodes:kind === 'shared' ? undefined : show.watchedEpisodes,upcoming:show.upcoming.map(item => ({...item,platforms:[...item.platforms]}))}))};
-  const filename = kind === 'shared' ? 'Epishelf共享清单.tvtrack' : 'Epishelf完整备份.tvtrack';
+  const now = new Date(); const pad = number => String(number).padStart(2,'0');
+  const filename = `${now.getFullYear()}${pad(now.getMonth()+1)}${pad(now.getDate())}${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}.tvtrack`;
   const file = new File([JSON.stringify(payload,null,2)],filename,{type:'application/json'});
   if (navigator.canShare?.({files:[file]})) {
     try { await navigator.share({title:'Epishelf',text:kind === 'shared' ? '我的 Epishelf 追剧清单' : 'Epishelf 完整备份',files:[file]}); return; } catch (error) { if (error.name === 'AbortError') return; }
@@ -407,6 +408,14 @@ $('#confirmExport').onclick = async () => { const selectedIds=$$('#exportRecordL
 $('#toggleImportAll').onclick = () => { const inputs=$$('#importRecordList input'); const selectAll=inputs.some(input=>!input.checked); inputs.forEach(input=>{ input.checked=selectAll; }); updateImportSelection(); };
 $('#confirmImport').onclick = importSelectedRecords;
 document.addEventListener('keydown', event => { if (event.key === 'Escape') closeSheets(); });
+
+let lastHeadingTouchEnd = 0;
+document.addEventListener('touchend', event => {
+  if (!event.target.closest?.('.page-heading') || event.target.closest('button,input,select,textarea,a')) return;
+  const now = Date.now();
+  if (now - lastHeadingTouchEnd < 350) event.preventDefault();
+  lastHeadingTouchEnd = now;
+}, {passive:false});
 
 if ('serviceWorker' in navigator) {
   let refreshingForUpdate = false;

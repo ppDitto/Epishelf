@@ -26,7 +26,7 @@ html,body,button,input,select,textarea{font-family:-apple-system,BlinkMacSystemF
 @media(max-width:360px){.page{padding-left:14px;padding-right:14px}.sheet{padding-left:16px;padding-right:16px}.page-heading h1{font-size:26px}.header-add{width:42px;height:42px}.library-progress-list .poster{width:58px;height:80px}.show-card{gap:10px}.platform-count-row{padding-left:10px}.platform-count-row b{min-width:76px}.round-stepper{gap:4px}.round-stepper input{width:52px}.week-strip{padding-left:5px;padding-right:5px}.day{padding-left:0;padding-right:0}.calendar-group{gap:8px}.time{width:40px}}
 
 /* Prevent Safari double-tap zoom on the main page heading. */
-.page-heading,.page-heading *{touch-action:manipulation}
+.page-heading,.page-heading *{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 .page-heading{-webkit-user-select:none;user-select:none}
 @media(max-width:699px){input,select,textarea{font-size:16px!important}}
 @media(max-height:560px) and (orientation:landscape){.page{padding-top:18px}.sheet{max-height:96dvh}.share-illustration{height:100px}.bottom-nav{height:68px}.page{height:calc(100dvh - 68px)}}

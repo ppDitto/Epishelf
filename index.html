@@ -12,7 +12,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="icons/icon-180.png">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="styles.css?v=1.5">
+  <link rel="stylesheet" href="styles.css?v=1.6">
 </head>
 <body>
   <main class="app-shell">
@@ -39,7 +39,7 @@
       <div class="setting-card">
         <button class="setting-row" id="exportShared"><span class="setting-icon mint">↗</span><div><b>分享公共清单</b><small>不包含个人观看记录</small></div><em>›</em></button>
         <button class="setting-row" id="exportBackup"><span class="setting-icon lilac">▣</span><div><b>导出完整备份</b><small>包含观看进度与排播信息</small></div><em>›</em></button>
-        <label class="setting-row file-label"><span class="setting-icon peach">↓</span><div><b>导入清单文件</b><small>确认后合并，不会直接覆盖</small></div><em>›</em><input type="file" id="importFile" accept=".tvtrack,.json,application/json"></label>
+        <label class="setting-row file-label"><span class="setting-icon peach">↓</span><div><b>导入清单文件</b><small>支持 .tvtrack 和 JSON，确认后合并</small></div><em>›</em><input type="file" id="importFile"></label>
         <button class="setting-row" id="installApp"><span class="setting-icon install-icon">＋</span><div><b>安装 Epishelf</b><small id="installHint">添加到手机主屏幕或电脑桌面</small></div><em>›</em></button>
       </div>
       <div class="privacy-note"><b>数据只保存在当前设备</b><p>换手机、换电脑或清理浏览器数据前，请先导出完整备份，再在新设备导入。</p></div>
@@ -106,6 +106,6 @@
   </section>
 
   <div class="toast" id="toast" role="status"></div>
-  <script src="app.js?v=1.5"></script>
+  <script src="app.js?v=1.6"></script>
 </body>
 </html>
