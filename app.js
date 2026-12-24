@@ -42,13 +42,13 @@ function loadLibraryOptionLists() {
   try {
     const stored=JSON.parse(localStorage.getItem(CUSTOM_LIBRARY_OPTIONS_KEY));
     if (stored && typeof stored==='object') return {
-      [TV_LIBRARY_ID]:{platforms:[...new Set(stored[TV_LIBRARY_ID]?.platforms || [])],categories:[...new Set(stored[TV_LIBRARY_ID]?.categories || [])]},
-      [BOOK_LIBRARY_ID]:{platforms:[...new Set(stored[BOOK_LIBRARY_ID]?.platforms || [])],categories:[...new Set(stored[BOOK_LIBRARY_ID]?.categories || [])]}
+      [TV_LIBRARY_ID]:{platforms:[...new Set(stored[TV_LIBRARY_ID]?.platforms || [])],categories:[...new Set(stored[TV_LIBRARY_ID]?.categories || [])],removedPlatforms:[...new Set(stored[TV_LIBRARY_ID]?.removedPlatforms || [])]},
+      [BOOK_LIBRARY_ID]:{platforms:[...new Set(stored[BOOK_LIBRARY_ID]?.platforms || [])],categories:[...new Set(stored[BOOK_LIBRARY_ID]?.categories || [])],removedPlatforms:[...new Set(stored[BOOK_LIBRARY_ID]?.removedPlatforms || [])]}
     };
   } catch (_) {}
   const migrated={
-    [TV_LIBRARY_ID]:{platforms:loadOptionList(CUSTOM_PLATFORMS_KEY),categories:loadOptionList(CUSTOM_CATEGORIES_KEY)},
-    [BOOK_LIBRARY_ID]:{platforms:[],categories:[]}
+    [TV_LIBRARY_ID]:{platforms:loadOptionList(CUSTOM_PLATFORMS_KEY),categories:loadOptionList(CUSTOM_CATEGORIES_KEY),removedPlatforms:[]},
+    [BOOK_LIBRARY_ID]:{platforms:[],categories:[],removedPlatforms:[]}
   };
   libraries.forEach(library=>{
     const builtIns=library.id===BOOK_LIBRARY_ID ? BOOK_PLATFORM_OPTIONS : TV_PLATFORM_OPTIONS;
@@ -119,7 +119,8 @@ function renderLibraryManager() {
   $$('#libraryManagerList [data-library-id]').forEach(button=>button.onclick=()=>switchLibrary(button.dataset.libraryId));
 }
 
-function platformOptionsForActiveLibrary() { return activeLibraryId===BOOK_LIBRARY_ID ? BOOK_PLATFORM_OPTIONS : TV_PLATFORM_OPTIONS; }
+function defaultPlatformOptionsForLibrary(libraryId=activeLibraryId) { return libraryId===BOOK_LIBRARY_ID ? BOOK_PLATFORM_OPTIONS : TV_PLATFORM_OPTIONS; }
+function platformOptionsForActiveLibrary() { const custom=currentCustomOptions(); return defaultPlatformOptionsForLibrary().filter(name=>!custom.removedPlatforms.includes(name)); }
 
 function loadShows() {
   try {
@@ -220,14 +221,16 @@ function renderLibrary() {
   $('#libraryGrid').innerHTML = list.length ? list.map(show => {
     const current = currentEpisodeCount(show); const watched = show.watchedEpisodes.filter(episode => episode <= current).length; const next = nextUpcoming(show);
     const platformTags=show.platforms.map(p => `<span class="platform-tag">${escapeHtml(p.name)}${isBookLibrary ? '' : ` ${p.episodes}集`}</span>`).join('');
-    return `<article class="show-card" data-id="${escapeHtml(show.id)}" role="button" tabindex="0">
+    const episodeStrip=!isBookLibrary && current ? `<span class="card-episode-strip" aria-label="集数记录">${Array.from({length:current},(_,index)=>{ const episode=index+1; return `<button type="button" class="card-episode ${show.watchedEpisodes.includes(episode)?'watched':''}" data-card-episode="${episode}" data-show-id="${escapeHtml(show.id)}" aria-label="第${episode}集${show.watchedEpisodes.includes(episode)?'已看':'未看'}">${episode}</button>`; }).join('')}</span>` : '';
+    return `<article class="show-card ${isBookLibrary?'book-card':''}" data-id="${escapeHtml(show.id)}" role="button" tabindex="0">
       <span class="show-info"><h4>${escapeHtml(show.title)}</h4>${show.categories.length ? `<span class="record-categories">${show.categories.map(category=>`<span>${escapeHtml(category)}</span>`).join('')}</span>` : ''}<span class="platforms">${platformTags}</span>
-      ${isBookLibrary ? `<button type="button" class="book-read-toggle ${show.read?'read':''}" data-read-id="${escapeHtml(show.id)}">${show.read?'已看':'未看'}</button>` : `<span class="compact-progress">观看 <b>${watched}/${current}</b></span><span class="next-release">${next ? `预上线：${escapeHtml(next.platforms.join(' · '))} · ${escapeHtml(formatRelease(next.time))} · 第 ${next.episode} 集` : '暂无预上线记录'}</span>`}</span></article>`;
+      ${isBookLibrary ? '' : `${episodeStrip}<span class="compact-progress">观看 <b>${watched}/${current}</b></span><span class="next-release">${next ? `预上线：${escapeHtml(next.platforms.join(' · '))} · ${escapeHtml(formatRelease(next.time))} · 第 ${next.episode} 集` : '暂无预上线记录'}</span>`}</span>${isBookLibrary ? `<button type="button" class="book-read-toggle ${show.read?'read':''}" data-read-id="${escapeHtml(show.id)}">${show.read?'已看':'未看'}</button>` : ''}</article>`;
   }).join('') : shows.length ? '<div class="empty-state"><b>没有符合条件的记录</b><span>请修改搜索内容或筛选条件</span></div>' : '<div class="empty-state"><b>还没有记录</b><span>点击右上角＋添加第一条</span></div>';
   $$('.show-card').forEach(card => {
     card.onclick = () => openDetail(card.dataset.id);
     card.onkeydown = event => { if (event.target === card && (event.key === 'Enter' || event.key === ' ')) openDetail(card.dataset.id); };
   });
+  $$('.card-episode').forEach(button=>button.onclick=event=>{ event.stopPropagation(); const show=shows.find(item=>item.id===button.dataset.showId); if (show) toggleWatchedEpisode(show,Number(button.dataset.cardEpisode)); });
   $$('.book-read-toggle').forEach(button=>button.onclick=event=>{ event.stopPropagation(); const show=shows.find(item=>item.id===button.dataset.readId); if (!show) return; show.read=!show.read; persist(); render(); toast(show.read?'已标记为已看':'已标记为未看'); });
 }
 
@@ -302,7 +305,7 @@ function openDetail(id) {
   }
   const current = currentEpisodeCount(show);
   const displayCount = displayEpisodeCount(show);
-  $('#detailContent').innerHTML = `<div class="detail-head"><span class="poster">${escapeHtml(show.title.slice(0,2))}</span><div><h2>${escapeHtml(show.title)}</h2><p>目前 ${current} 集 · ${show.platforms.length} 个平台</p></div></div>
+  $('#detailContent').innerHTML = `<div class="detail-head"><div><h2>${escapeHtml(show.title)}</h2><p>目前 ${current} 集 · ${show.platforms.length} 个平台</p></div></div>
     <div class="detail-section"><h4>各平台上线进度</h4>${show.platforms.map(p => `<div class="platform-row"><b>${escapeHtml(p.name)}</b><span>目前已上线</span><em>${p.episodes} 集</em></div>`).join('')}</div>
     <div class="detail-section"><h4>集数记录</h4><div class="episode-picker detail-episodes">${displayCount ? Array.from({length:displayCount},(_,index) => { const episode=index+1; const locked=episode>current; return `<button type="button" class="episode-dot ${locked ? 'locked' : show.watchedEpisodes.includes(episode) ? 'watched' : ''}" data-detail-episode="${episode}" ${locked?'disabled':''}>${episode}</button>`; }).join('') : '<span class="picker-empty">请先设置平台目前集数</span>'}</div></div>
     <div class="detail-section"><h4>预上线</h4>${show.upcoming.length ? [...show.upcoming].sort((a,b)=>new Date(a.time)-new Date(b.time)).map(item => `<div class="platform-row"><b>${escapeHtml(item.platforms.join(' · '))}</b><span>${escapeHtml(formatRelease(item.time))}</span><em>第 ${item.episode} 集</em></div>`).join('') : '<span class="picker-empty">暂无预上线记录</span>'}</div>
@@ -354,7 +357,9 @@ function renderLibrarySettings() {
   const renderList=(selector,items,type,empty)=>{
     $(selector).innerHTML=items.length ? items.map(name=>`<div class="settings-option-row"><span>${escapeHtml(name)}</span><button type="button" data-delete-option="${type}" data-option-name="${escapeHtml(name)}" aria-label="删除${escapeHtml(name)}">删除</button></div>`).join('') : `<span class="settings-option-empty">${empty}</span>`;
   };
-  renderList('#settingsPlatformList',custom.platforms,'platform',`还没有自定义${isBook?'小说平台':'播放平台'}`);
+  const builtInRows=platformOptionsForActiveLibrary().map(name=>`<div class="settings-option-row default-option"><span>${escapeHtml(name)}</span><div><em>默认</em><button type="button" data-delete-option="platform" data-option-name="${escapeHtml(name)}" aria-label="删除${escapeHtml(name)}">删除</button></div></div>`).join('');
+  const customRows=custom.platforms.map(name=>`<div class="settings-option-row"><span>${escapeHtml(name)}</span><button type="button" data-delete-option="platform" data-option-name="${escapeHtml(name)}" aria-label="删除${escapeHtml(name)}">删除</button></div>`).join('');
+  $('#settingsPlatformList').innerHTML=builtInRows+customRows;
   renderList('#settingsCategoryList',custom.categories,'category','还没有自定义题材');
   $$('[data-delete-option]').forEach(button=>button.onclick=()=>deleteLibraryOption(button.dataset.deleteOption,button.dataset.optionName));
   $('#settingsPlatformInput').placeholder=isBook?'输入小说平台名称':'输入播放平台名称';
@@ -368,14 +373,19 @@ function addLibraryOption(type) {
   const input=type==='platform' ? $('#settingsPlatformInput') : $('#settingsCategoryInput'); const name=input.value.trim();
   if (!name) { toast(`请输入${type==='platform'?(activeLibraryId===BOOK_LIBRARY_ID?'小说平台':'播放平台'):'题材'}名称`); input.focus(); return; }
   const custom=currentCustomOptions(); const list=type==='platform'?custom.platforms:custom.categories;
-  const builtIns=type==='platform'?platformOptionsForActiveLibrary():[];
+  const builtIns=type==='platform'?defaultPlatformOptionsForLibrary():[];
+  if (type==='platform' && builtIns.includes(name) && custom.removedPlatforms.includes(name)) { custom.removedPlatforms=custom.removedPlatforms.filter(item=>item!==name); persistOptionLists(); input.value=''; renderLibrarySettings(); toast('默认平台已恢复'); return; }
   if (list.includes(name) || builtIns.includes(name)) { toast('这个选项已经存在'); input.focus(); return; }
   list.push(name); persistOptionLists(); input.value=''; renderLibrarySettings(); toast('自定义选项已添加');
 }
 
 function deleteLibraryOption(type,name) {
+  const inUse=type==='platform' ? shows.some(show=>show.platforms.some(platform=>platform.name===name)) : shows.some(show=>show.categories.includes(name));
+  if (inUse) { toast(`“${name}”正在被已有记录使用，不能删除`); return; }
   if (!confirm(`确定从可选项中删除“${name}”吗？已保存的记录不会改变。`)) return;
-  const custom=currentCustomOptions(); const key=type==='platform'?'platforms':'categories'; custom[key]=custom[key].filter(item=>item!==name);
+  const custom=currentCustomOptions(); const key=type==='platform'?'platforms':'categories';
+  if (type==='platform' && defaultPlatformOptionsForLibrary().includes(name)) custom.removedPlatforms=[...new Set([...custom.removedPlatforms,name])];
+  else custom[key]=custom[key].filter(item=>item!==name);
   persistOptionLists(); renderLibrarySettings(); toast('自定义选项已删除');
 }
 
