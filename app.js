@@ -84,7 +84,7 @@ function formatRelease(value) {
 
 function render() {
   releaseDueEpisodes();
-  $('#librarySummary').textContent = `${shows.length} 部电视剧 · 数据保存在本机`;
+  $('#librarySummary').textContent = `${shows.length} 条记录 · 数据保存在本机`;
   renderLibrary();
   renderCalendar();
 }
@@ -100,7 +100,7 @@ function renderLibrary() {
       <span class="poster">${escapeHtml(show.title.slice(0,2))}</span>
       <span class="show-info"><h4>${escapeHtml(show.title)}</h4><span class="platforms">${show.platforms.map(p => `<span class="platform-tag">${escapeHtml(p.name)} ${p.episodes}集</span>`).join('')}</span>
       <span class="compact-progress">观看 <b>${watched}/${current}</b></span>
-      <span class="next-release">${next ? `预上线：${escapeHtml(formatRelease(next.time))} · 第 ${next.episode} 集` : '暂无预上线记录'}</span></span></article>`;
+      <span class="next-release">${next ? `预上线：${escapeHtml(next.platforms.join(' · '))} · ${escapeHtml(formatRelease(next.time))} · 第 ${next.episode} 集` : '暂无预上线记录'}</span></span></article>`;
   }).join('') : '<div class="empty-state"><b>还没有记录</b><span>点击右上角＋添加第一条</span></div>';
   $$('.show-card').forEach(card => {
     card.onclick = () => openDetail(card.dataset.id);
@@ -110,12 +110,6 @@ function renderLibrary() {
 
 function renderCalendar() {
   const today = new Date();
-  const monday = new Date(today); monday.setDate(today.getDate() - ((today.getDay() + 6) % 7));
-  $('#weekStrip').innerHTML = Array.from({length:7}, (_, index) => {
-    const date = new Date(monday); date.setDate(monday.getDate() + index);
-    const active = date.toDateString() === today.toDateString();
-    return `<div class="day ${active ? 'active' : ''}"><small>${['一','二','三','四','五','六','日'][index]}</small><b>${date.getDate()}</b></div>`;
-  }).join('');
   const scheduled = shows.flatMap(show => show.upcoming.map(item => ({show,item}))).filter(entry => dateParts(entry.item.time)).sort((a,b) => new Date(a.item.time) - new Date(b.item.time));
   if (!scheduled.length) { $('#calendarList').innerHTML = '<div class="empty-state"><b>还没有排播记录</b><span>编辑电视剧即可添加预计上线时间</span></div>'; return; }
   const groups = new Map();
@@ -128,7 +122,7 @@ function renderCalendar() {
     const label = `${isToday ? '今天 · ' : ''}${new Intl.DateTimeFormat('zh-CN',{month:'long',day:'numeric',weekday:'short'}).format(group.date)}`;
     return `<div class="calendar-date-label">${label}</div>${group.entries.map(({show,item}) => {
       const time = new Intl.DateTimeFormat('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(item.time));
-      return `<div class="calendar-group"><div class="time">${time}</div><button class="calendar-event" data-id="${escapeHtml(show.id)}"><span class="event-badge">预上线</span><h4>${escapeHtml(show.title)}</h4><p>${escapeHtml(item.platforms.join(' · '))} · 第 ${item.episode} 集</p></button></div>`;
+      return `<div class="calendar-group"><div class="time">${time}</div><button class="calendar-event" data-id="${escapeHtml(show.id)}"><h4>${escapeHtml(show.title)}</h4><p>${escapeHtml(item.platforms.join(' · '))} · 第 ${item.episode} 集</p></button></div>`;
     }).join('')}`;
   }).join('');
   $$('.calendar-event').forEach(card => card.onclick = () => openDetail(card.dataset.id));
@@ -163,13 +157,14 @@ function openDetail(id) {
 }
 
 function renderPlatformEditor() {
-  $('#platformChoices').innerHTML = PLATFORM_OPTIONS.map(name => `<button type="button" class="platform-choice ${Object.hasOwn(editorPlatformCounts,name) ? 'selected' : ''}" data-platform="${escapeHtml(name)}">${escapeHtml(name)}</button>`).join('');
+  $('#platformChoices').innerHTML = PLATFORM_OPTIONS.map(name => `<button type="button" class="platform-choice ${Object.hasOwn(editorPlatformCounts,name) ? 'selected' : ''}" data-platform="${escapeHtml(name)}">${escapeHtml(name)}</button>`).join('') + '<button type="button" class="platform-choice custom-platform-button" id="showCustomPlatform">＋ 自定义平台</button>';
   $$('#platformChoices [data-platform]').forEach(button => button.onclick = () => {
     const name = button.dataset.platform;
     if (Object.hasOwn(editorPlatformCounts,name)) delete editorPlatformCounts[name]; else editorPlatformCounts[name] = 0;
     renderPlatformEditor(); renderWatchedPicker();
   });
-  $('#selectedPlatformRows').innerHTML = Object.entries(editorPlatformCounts).map(([name,count]) => `<div class="platform-count-row"><b>${escapeHtml(name)}</b><span>目前集数</span><div class="round-stepper"><button type="button" data-platform-count="${escapeHtml(name)}" data-change="-1">−</button><input type="number" inputmode="numeric" min="0" step="1" required value="${count}" data-platform-input="${escapeHtml(name)}" aria-label="${escapeHtml(name)}目前集数"><button type="button" data-platform-count="${escapeHtml(name)}" data-change="1">＋</button></div></div>`).join('');
+  $('#showCustomPlatform').onclick = () => { $('#customPlatformEntry').hidden = false; $('#customPlatformName').focus(); };
+  $('#selectedPlatformRows').innerHTML = Object.entries(editorPlatformCounts).map(([name,count]) => `<div class="platform-count-row"><b>${escapeHtml(name)}</b><span>目前集数</span><div class="round-stepper"><button type="button" data-platform-count="${escapeHtml(name)}" data-change="-1">−</button><input type="number" inputmode="numeric" min="0" step="1" required value="${count}" data-platform-input="${escapeHtml(name)}" aria-label="${escapeHtml(name)}目前集数"><button type="button" data-platform-count="${escapeHtml(name)}" data-change="1">＋</button></div>${PLATFORM_OPTIONS.includes(name) ? '' : `<button type="button" class="remove-custom-platform" data-remove-platform="${escapeHtml(name)}" aria-label="移除${escapeHtml(name)}">×</button>`}</div>`).join('');
   $$('#selectedPlatformRows [data-platform-count]').forEach(button => button.onclick = () => {
     const name = button.dataset.platformCount;
     editorPlatformCounts[name] = Math.max(0, editorPlatformCounts[name] + Number(button.dataset.change));
@@ -180,6 +175,17 @@ function renderPlatformEditor() {
     editorPlatformCounts[input.dataset.platformInput] = Math.max(0,Math.floor(Number(input.value)));
     renderWatchedPicker();
   });
+  $$('#selectedPlatformRows [data-remove-platform]').forEach(button => button.onclick = () => {
+    delete editorPlatformCounts[button.dataset.removePlatform]; renderPlatformEditor(); renderWatchedPicker();
+  });
+}
+
+function addCustomPlatform() {
+  const input = $('#customPlatformName'); const name = input.value.trim();
+  if (!name) { toast('请输入平台名称'); input.focus(); return; }
+  if (Object.hasOwn(editorPlatformCounts,name)) { toast('这个平台已经添加'); input.focus(); return; }
+  editorPlatformCounts[name] = 0; input.value = ''; $('#customPlatformEntry').hidden = true;
+  renderPlatformEditor(); renderWatchedPicker();
 }
 
 function renderWatchedPicker() {
@@ -203,8 +209,9 @@ function openEditor(show = null) {
   const form = $('#editorForm'); form.reset();
   $('#editorTitle').textContent = show ? '编辑记录' : '添加记录';
   form.elements.id.value = show?.id ?? ''; form.elements.title.value = show?.title ?? '';
-  editorPlatformCounts = Object.fromEntries((show?.platforms || []).filter(platform => PLATFORM_OPTIONS.includes(platform.name)).map(platform => [platform.name,platform.episodes]));
+  editorPlatformCounts = Object.fromEntries((show?.platforms || []).map(platform => [platform.name,platform.episodes]));
   editorWatchedEpisodes = new Set(show?.watchedEpisodes || []);
+  $('#customPlatformEntry').hidden = true; $('#customPlatformName').value = '';
   renderPlatformEditor(); renderWatchedPicker();
   openSheet('#editorSheet');
 }
@@ -251,6 +258,8 @@ function openSchedule() {
 }
 
 $('#scheduleShow').onchange = renderSchedulePlatforms;
+$('#addCustomPlatform').onclick = addCustomPlatform;
+$('#customPlatformName').onkeydown = event => { if (event.key === 'Enter') { event.preventDefault(); addCustomPlatform(); } };
 $('#scheduleForm').onsubmit = event => {
   event.preventDefault(); const form=event.currentTarget; const show=shows.find(item=>item.id===form.elements.showId.value);
   if (!show) { toast('找不到这条剧库记录'); return; }
@@ -281,7 +290,7 @@ $('#importFile').onchange = async event => {
   try {
     const data = JSON.parse(await file.text()); if (!['epishelf','tvtrack'].includes(data.format) || !Array.isArray(data.shows)) throw new Error();
     data.shows.map(normalizeShow).forEach(incoming => { const index = shows.findIndex(old => old.id === incoming.id || old.title === incoming.title); if (index < 0) shows.push(incoming); else shows[index] = {...shows[index],...incoming,watchedEpisodes:data.kind === 'shared' ? shows[index].watchedEpisodes : incoming.watchedEpisodes}; });
-    persist(); render(); toast(`已合并 ${data.shows.length} 部电视剧`);
+    persist(); render(); toast(`已合并 ${data.shows.length} 条记录`);
   } catch (_) { toast('无法识别这个清单文件'); }
   event.target.value = '';
 };
