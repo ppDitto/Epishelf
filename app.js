@@ -122,10 +122,10 @@ function renderCalendar() {
     const label = `${isToday ? '今天 · ' : ''}${new Intl.DateTimeFormat('zh-CN',{month:'long',day:'numeric',weekday:'short'}).format(group.date)}`;
     return `<div class="calendar-date-label">${label}</div>${group.entries.map(({show,item}) => {
       const time = new Intl.DateTimeFormat('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(item.time));
-      return `<div class="calendar-group"><div class="time">${time}</div><button class="calendar-event" data-id="${escapeHtml(show.id)}"><h4>${escapeHtml(show.title)}</h4><p>${escapeHtml(item.platforms.join(' · '))} · 第 ${item.episode} 集</p></button></div>`;
+      return `<div class="calendar-group"><div class="time">${time}</div><button class="calendar-event" data-id="${escapeHtml(show.id)}" data-upcoming-id="${escapeHtml(item.id)}"><h4>${escapeHtml(show.title)}</h4><p>${escapeHtml(item.platforms.join(' · '))} · 第 ${item.episode} 集</p></button></div>`;
     }).join('')}`;
   }).join('');
-  $$('.calendar-event').forEach(card => card.onclick = () => openDetail(card.dataset.id));
+  $$('.calendar-event').forEach(card => card.onclick = () => openSchedule(card.dataset.id,card.dataset.upcomingId));
 }
 
 function showPage(id) {
@@ -136,6 +136,14 @@ function showPage(id) {
 
 function openSheet(selector) { $('#scrim').classList.add('show'); $(selector).classList.add('show'); }
 function closeSheets() { $('#scrim').classList.remove('show'); $$('.sheet').forEach(sheet => sheet.classList.remove('show')); }
+
+function deleteUpcoming(showId,upcomingId) {
+  const show = shows.find(item => item.id === showId); const upcoming = show?.upcoming.find(item => item.id === upcomingId);
+  if (!show || !upcoming) return;
+  if (!confirm(`确定删除《${show.title}》第 ${upcoming.episode} 集的预上线安排吗？`)) return;
+  show.upcoming = show.upcoming.filter(item => item.id !== upcomingId);
+  persist(); render(); closeSheets(); toast('预上线安排已删除');
+}
 
 function openDetail(id) {
   const show = shows.find(item => item.id === id); if (!show) return;
@@ -228,9 +236,9 @@ $('#editorForm').onsubmit = event => {
   persist(); render(); closeSheets(); toast('已保存');
 };
 
-function renderSchedulePlatforms() {
+function renderSchedulePlatforms(selectedNames = null) {
   const show = shows.find(item => item.id === $('#scheduleShow').value);
-  $('#schedulePlatformChoices').innerHTML = (show?.platforms || []).map(platform => `<button type="button" class="platform-choice schedule-platform-choice selected" data-schedule-platform="${escapeHtml(platform.name)}" aria-pressed="true"><span>${escapeHtml(platform.name)}</span><small>${platform.episodes}集</small></button>`).join('');
+  $('#schedulePlatformChoices').innerHTML = (show?.platforms || []).map(platform => { const selected=!selectedNames || selectedNames.includes(platform.name); return `<button type="button" class="platform-choice schedule-platform-choice ${selected?'selected':''}" data-schedule-platform="${escapeHtml(platform.name)}" aria-pressed="${selected}"><span>${escapeHtml(platform.name)}</span><small>${platform.episodes}集</small></button>`; }).join('');
   $$('#schedulePlatformChoices [data-schedule-platform]').forEach(button => button.onclick = () => {
     const selected = button.classList.toggle('selected'); button.setAttribute('aria-pressed',String(selected));
     updateScheduleEpisode();
@@ -250,16 +258,29 @@ function updateScheduleEpisode() {
   }
 }
 
-function openSchedule() {
+function openSchedule(showId = null,upcomingId = null) {
   if (!shows.length) { toast('请先在剧库添加一条记录'); showPage('libraryPage'); return; }
   const form = $('#scheduleForm'); form.reset();
   $('#scheduleShow').innerHTML = shows.map(show => `<option value="${escapeHtml(show.id)}">${escapeHtml(show.title)}</option>`).join('');
-  renderSchedulePlatforms(); openSheet('#scheduleSheet');
+  const sourceShow = shows.find(show => show.id === showId);
+  const upcoming = sourceShow?.upcoming.find(item => item.id === upcomingId);
+  form.elements.upcomingId.value = upcoming?.id || '';
+  form.elements.originalShowId.value = sourceShow?.id || '';
+  if (sourceShow) form.elements.showId.value = sourceShow.id;
+  $('#scheduleTitle').textContent = upcoming ? '编辑上线安排' : '添加上线安排';
+  $('#scheduleSubmit').textContent = upcoming ? '保存修改' : '添加到日历';
+  $('#scheduleDelete').hidden = !upcoming;
+  renderSchedulePlatforms(upcoming?.platforms || null);
+  if (upcoming) { form.elements.episode.value=upcoming.episode; form.elements.time.value=toInputDate(upcoming.time); }
+  openSheet('#scheduleSheet');
 }
 
-$('#scheduleShow').onchange = renderSchedulePlatforms;
+$('#scheduleShow').onchange = () => renderSchedulePlatforms();
 $('#addCustomPlatform').onclick = addCustomPlatform;
 $('#customPlatformName').onkeydown = event => { if (event.key === 'Enter') { event.preventDefault(); addCustomPlatform(); } };
+$('#scheduleDelete').onclick = () => {
+  const form=$('#scheduleForm'); deleteUpcoming(form.elements.originalShowId.value,form.elements.upcomingId.value);
+};
 $('#scheduleForm').onsubmit = event => {
   event.preventDefault(); const form=event.currentTarget; const show=shows.find(item=>item.id===form.elements.showId.value);
   if (!show) { toast('找不到这条剧库记录'); return; }
@@ -269,10 +290,12 @@ $('#scheduleForm').onsubmit = event => {
   if (!time) { toast('请选择上线时间'); return; }
   const alreadyOnline = show.platforms.filter(platform=>platforms.includes(platform.name) && platform.episodes >= episode);
   if (alreadyOnline.length) { toast(`${alreadyOnline.map(platform=>platform.name).join('、')} 已上线第 ${episode} 集`); return; }
+  const upcomingId=form.elements.upcomingId.value; const originalShow=shows.find(item=>item.id===form.elements.originalShowId.value);
+  if (upcomingId && originalShow) originalShow.upcoming=originalShow.upcoming.filter(item=>item.id!==upcomingId);
   const platformKey=[...platforms].sort().join('|');
   show.upcoming = show.upcoming.filter(item => !(item.episode === episode && [...item.platforms].sort().join('|') === platformKey));
-  show.upcoming.push({id:makeId(),platforms,episode,time});
-  persist(); render(); closeSheets(); toast('已添加到上线日历');
+  show.upcoming.push({id:upcomingId || makeId(),platforms,episode,time});
+  persist(); render(); closeSheets(); toast(upcomingId ? '上线安排已更新' : '已添加到上线日历');
 };
 
 async function exportData(kind) {
@@ -306,7 +329,7 @@ function toast(message) { const node = $('#toast'); node.textContent = message; 
 
 $$('.nav-item').forEach(item => item.onclick = () => showPage(item.dataset.page));
 $('#scrim').onclick = closeSheets; $$('[data-close]').forEach(button => button.onclick = closeSheets);
-$('#libraryAdd').onclick = () => openEditor(); $('#calendarAdd').onclick = openSchedule;
+$('#libraryAdd').onclick = () => openEditor(); $('#calendarAdd').onclick = () => openSchedule();
 $('#searchInput').oninput = renderLibrary; $('#exportShared').onclick = () => exportData('shared'); $('#exportBackup').onclick = () => exportData('backup');
 document.addEventListener('keydown', event => { if (event.key === 'Escape') closeSheets(); });
 
