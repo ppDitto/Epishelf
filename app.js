@@ -353,11 +353,11 @@ function renderCategoryEditor() {
 function renderLibrarySettings() {
   const isBook=activeLibraryId===BOOK_LIBRARY_ID; const custom=currentCustomOptions();
   $('#librarySettingsTitle').textContent=`${isBook?'书库':'剧库'}设置`;
-  $('#settingsPlatformTitle').textContent=isBook?'自定义小说平台':'自定义播放平台';
+  $('#settingsPlatformTitle').textContent=isBook?'小说平台':'播放平台';
   const renderList=(selector,items,type,empty)=>{
     $(selector).innerHTML=items.length ? items.map(name=>`<div class="settings-option-row"><span>${escapeHtml(name)}</span><button type="button" data-delete-option="${type}" data-option-name="${escapeHtml(name)}" aria-label="删除${escapeHtml(name)}">删除</button></div>`).join('') : `<span class="settings-option-empty">${empty}</span>`;
   };
-  const builtInRows=platformOptionsForActiveLibrary().map(name=>`<div class="settings-option-row default-option"><span>${escapeHtml(name)}</span><div><em>默认</em><button type="button" data-delete-option="platform" data-option-name="${escapeHtml(name)}" aria-label="删除${escapeHtml(name)}">删除</button></div></div>`).join('');
+  const builtInRows=platformOptionsForActiveLibrary().map(name=>`<div class="settings-option-row"><span>${escapeHtml(name)}</span><button type="button" data-delete-option="platform" data-option-name="${escapeHtml(name)}" aria-label="删除${escapeHtml(name)}">删除</button></div>`).join('');
   const customRows=custom.platforms.map(name=>`<div class="settings-option-row"><span>${escapeHtml(name)}</span><button type="button" data-delete-option="platform" data-option-name="${escapeHtml(name)}" aria-label="删除${escapeHtml(name)}">删除</button></div>`).join('');
   $('#settingsPlatformList').innerHTML=builtInRows+customRows;
   renderList('#settingsCategoryList',custom.categories,'category','还没有自定义题材');
@@ -643,7 +643,7 @@ document.addEventListener('touchend', event => {
     lastEditorTouchTarget=event.target; lastEditorTouchEnd=now;
     return;
   }
-  if (!event.target.closest?.('.page-heading') || event.target.closest('button,input,select,textarea,a')) return;
+  if (!event.target.closest?.('.page-heading,.empty-state') || event.target.closest('button,input,select,textarea,a')) return;
   const now = Date.now();
   if (now - lastHeadingTouchEnd < 350) event.preventDefault();
   lastHeadingTouchEnd = now;

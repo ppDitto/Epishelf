@@ -28,6 +28,7 @@ html,body,button,input,select,textarea{font-family:-apple-system,BlinkMacSystemF
 /* Prevent Safari double-tap zoom on the main page heading. */
 .page-heading,.page-heading *{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 .page-heading{-webkit-user-select:none;user-select:none}
+.empty-state,.empty-state *{touch-action:manipulation;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
 @media(max-width:699px){input,select,textarea{font-size:16px!important}}
 @media(max-height:560px) and (orientation:landscape){.page{padding-top:18px}.sheet{max-height:96dvh}.share-illustration{height:100px}.bottom-nav{height:68px}.page{height:calc(100dvh - 68px)}}
 
@@ -48,7 +49,6 @@ button,.show-card,.calendar-event,.setting-row,.file-label{touch-action:manipula
 
 /* v1.8：分库设置 */
 .header-actions{display:flex;align-items:center;gap:8px}.header-settings{height:42px;padding:0 14px;border:1px solid var(--line);border-radius:14px;background:#fffdf7;color:#8f6c2c;font-size:12px;font-weight:700}.header-actions .header-add{width:42px;height:42px}.settings-option-list{display:grid;gap:7px}.settings-option-row{min-height:44px;padding:7px 8px 7px 12px;border:1px solid var(--line);border-radius:13px;background:#fffaf0;display:flex;align-items:center;justify-content:space-between;gap:10px}.settings-option-row span{min-width:0;overflow-wrap:anywhere;font-size:12px;font-weight:600}.settings-option-row button{height:30px;padding:0 10px;border:0;border-radius:9px;background:#fff1eb;color:#b56955;font-size:10px}.settings-option-row.default-option{background:#f4f0e4;color:#7e725e}.settings-option-row em{padding:3px 8px;border-radius:9px;background:#e8dfc8;color:#8e7d5f;font-size:9px;font-style:normal}.settings-option-empty{display:block;padding:12px;border-radius:12px;background:#f8f1e2;color:var(--muted);font-size:10px;text-align:center}.settings-add-row{display:flex;gap:8px;margin-top:9px}.settings-add-row input{min-width:0;flex:1;height:44px;border:1px solid var(--line);border-radius:12px;padding:0 11px;background:#fffbf1;color:var(--ink);outline:0}.settings-add-row button{width:64px;border:0;border-radius:12px;background:#789e72;color:#fff;font-weight:700}.library-settings-sheet .form-section-title{margin-top:22px}
-.settings-option-row.default-option>div{display:flex;align-items:center;gap:7px}
 #calendarNav[hidden],#calendarAdd[hidden]{display:none!important}
 
 /* 表单标题、输入内容与时间轴 */

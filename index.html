@@ -12,7 +12,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="icons/icon-180.png">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="styles.css?v=1.9">
+  <link rel="stylesheet" href="styles.css?v=1.10">
 </head>
 <body>
   <main class="app-shell">
@@ -123,15 +123,15 @@
   <section class="sheet library-settings-sheet" id="librarySettingsSheet" role="dialog" aria-modal="true" aria-label="库设置">
     <div class="sheet-handle"></div><button class="sheet-close" data-close aria-label="关闭">×</button>
     <h2 id="librarySettingsTitle">剧库设置</h2><p class="sheet-subtitle">这里添加的选项会出现在添加记录页面</p>
-    <div class="form-section-title"><b id="settingsPlatformTitle">自定义播放平台</b></div>
+    <div class="form-section-title"><b id="settingsPlatformTitle">播放平台</b></div>
     <div class="settings-option-list" id="settingsPlatformList"></div>
     <div class="settings-add-row"><input id="settingsPlatformInput" type="text" maxlength="30" placeholder="输入播放平台名称"><button id="addSettingsPlatform" type="button">添加</button></div>
-    <div class="form-section-title"><b>自定义题材</b></div>
+    <div class="form-section-title"><b>题材</b></div>
     <div class="settings-option-list" id="settingsCategoryList"></div>
     <div class="settings-add-row"><input id="settingsCategoryInput" type="text" maxlength="30" placeholder="输入题材名称"><button id="addSettingsCategory" type="button">添加</button></div>
   </section>
 
   <div class="toast" id="toast" role="status"></div>
-  <script src="app.js?v=1.9"></script>
+  <script src="app.js?v=1.10"></script>
 </body>
 </html>
