@@ -252,7 +252,7 @@ function renderCalendar() {
   const today = new Date();
   today.setHours(0,0,0,0);
   const scheduled = shows.filter(show=>show.serializationStatus==='ongoing').flatMap(show => show.upcoming.map(item => ({show,item}))).filter(entry => dateParts(entry.item.time)).sort((a,b) => new Date(a.item.time) - new Date(b.item.time));
-  const week=Array.from({length:7},(_,index)=>{ const date=new Date(today); date.setDate(today.getDate()+index); return date; });
+  const week=Array.from({length:14},(_,index)=>{ const date=new Date(today); date.setDate(today.getDate()+index); return date; });
   const weekKeys=week.map(calendarDateKey);
   if (selectedCalendarDate!=='all' && !weekKeys.includes(selectedCalendarDate)) selectedCalendarDate=weekKeys[0];
   const counts=new Map(); scheduled.forEach(entry=>{ const key=calendarDateKey(entry.item.time); counts.set(key,(counts.get(key)||0)+1); });
@@ -266,10 +266,15 @@ function renderCalendar() {
   $('#calendarDaySummary').innerHTML=`<div><b>${!showingAll&&selectedCalendarDate===weekKeys[0]?'今天 · ':''}${selectedLabel}</b><span>${selectedEntries.length} 条安排</span></div><button type="button" class="show-all-plans ${showingAll?'active':''}" id="calendarShowAll">全部计划</button>`;
   $('#calendarShowAll').onclick=()=>{ selectedCalendarDate='all'; renderCalendar(); };
   if (!selectedEntries.length) { $('#calendarList').innerHTML = `<div class="empty-state"><b>${showingAll?'还没有上线计划':'这一天没有上线安排'}</b><span>${scheduled.length ? '点击上方有数字标记的日期查看' : '添加库记录即可添加预计上线时间'}</span></div>`; return; }
-  $('#calendarList').innerHTML = selectedEntries.map(({show,item}) => {
+  const renderCalendarEntry=({show,item}) => {
       const time = new Intl.DateTimeFormat('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(item.time));
       return `<div class="calendar-group"><div class="time">${time}</div><button class="calendar-event" data-id="${escapeHtml(show.id)}" data-upcoming-id="${escapeHtml(item.id)}"><h4>${escapeHtml(show.title)}</h4><p>${escapeHtml(item.platforms.join(' · '))} · 第 ${item.episode} 集</p></button></div>`;
-  }).join('');
+  };
+  if (showingAll) {
+    const groups=new Map();
+    selectedEntries.forEach(entry=>{ const key=calendarDateKey(entry.item.time); if (!groups.has(key)) groups.set(key,[]); groups.get(key).push(entry); });
+    $('#calendarList').innerHTML=[...groups.entries()].map(([key,entries])=>{ const date=dateParts(entries[0].item.time); const label=new Intl.DateTimeFormat('zh-CN',{month:'long',day:'numeric',weekday:'short'}).format(date); return `<div class="calendar-date-label">${key===weekKeys[0]?'今天 · ':''}${label}</div>${entries.map(renderCalendarEntry).join('')}`; }).join('');
+  } else $('#calendarList').innerHTML=selectedEntries.map(renderCalendarEntry).join('');
   $$('.calendar-event').forEach(card => card.onclick = () => openSchedule(card.dataset.id,card.dataset.upcomingId));
 }
 
@@ -409,6 +414,7 @@ function deleteLibraryOption(type,name) {
 }
 
 function renderWatchedPicker() {
+  $('#watchedEpisodePicker').classList.toggle('book-status-picker',activeLibraryId===BOOK_LIBRARY_ID);
   if (activeLibraryId===BOOK_LIBRARY_ID) {
     $('#watchedEpisodePicker').innerHTML=`<button type="button" class="status-choice ${!editorBookRead?'selected':''}" data-book-read="false">未看</button><button type="button" class="status-choice ${editorBookRead?'selected':''}" data-book-read="true">已看</button>`;
     $$('#watchedEpisodePicker [data-book-read]').forEach(button=>button.onclick=()=>{ editorBookRead=button.dataset.bookRead==='true'; renderWatchedPicker(); });
