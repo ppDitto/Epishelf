@@ -12,7 +12,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="icons/icon-180.png">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="styles.css?v=1.10">
+  <link rel="stylesheet" href="styles.css?v=1.11">
 </head>
 <body>
   <main class="app-shell">
@@ -21,6 +21,8 @@
         <div><span class="page-kicker">排播</span><h1>上线日历</h1><p>查看各平台预计上线时间</p></div>
         <button class="header-add" id="calendarAdd" aria-label="添加上线安排">＋</button>
       </div>
+      <div class="week-strip" id="calendarWeekStrip" aria-label="未来七天上线计划"></div>
+      <div class="calendar-day-summary" id="calendarDaySummary"></div>
       <div class="calendar-list" id="calendarList"></div>
     </section>
 
@@ -35,7 +37,7 @@
 
     <section class="page" id="sharePage">
       <div class="page-heading"><span class="page-kicker">数据</span><h1>导入与导出</h1><p>不登录，也能把清单发给朋友</p></div>
-      <div class="share-illustration"><div class="file-card">TV<small>追剧清单</small></div><i></i><div class="friend">☺</div></div>
+      <div class="share-illustration"><div class="file-card">清单</div><i></i><div class="friend" aria-label="小猫">🐱</div></div>
       <div class="setting-card">
         <button class="setting-row" id="exportShared"><span class="setting-icon mint">↗</span><div><b>分享公共清单</b><small>不包含个人观看记录</small></div><em>›</em></button>
         <button class="setting-row" id="exportBackup"><span class="setting-icon lilac">▣</span><div><b>导出完整备份</b><small>包含观看进度与排播信息</small></div><em>›</em></button>
@@ -64,6 +66,11 @@
     <form id="editorForm">
       <input type="hidden" name="id">
       <label class="field"><b id="recordTitleLabel">剧名</b><input required id="recordTitleInput" name="title" placeholder="输入剧名" maxlength="40"></label>
+      <div class="form-section-title"><b>连载状态</b></div>
+      <div class="platform-choices serialization-choices" id="serializationChoices">
+        <button type="button" class="status-choice" data-serialization-status="ongoing">连载中</button>
+        <button type="button" class="status-choice" data-serialization-status="completed">已完结</button>
+      </div>
       <div class="form-section-title"><b id="editorPlatformTitle">播放平台（可多选）</b><small id="editorPlatformHint">在设置中管理选项</small></div>
       <div class="platform-choices" id="platformChoices"></div>
       <div class="selected-platforms" id="selectedPlatformRows"></div>
@@ -111,6 +118,7 @@
     <h2>筛选记录</h2><p class="sheet-subtitle">同一组选中任意一项即可匹配；平台与题材同时选择时需同时符合</p>
     <div class="form-section-title"><b id="filterPlatformTitle">播放平台</b></div><div class="platform-choices" id="filterPlatformChoices"></div>
     <div class="form-section-title"><b>题材</b></div><div class="platform-choices" id="filterCategoryChoices"></div>
+    <div class="form-section-title"><b>连载状态</b></div><div class="platform-choices" id="filterStatusChoices"></div>
     <div class="filter-actions"><button class="secondary-button" id="clearFilters" type="button">清除筛选</button><button class="primary-button" id="applyFilters" type="button">完成</button></div>
   </section>
 
@@ -132,6 +140,6 @@
   </section>
 
   <div class="toast" id="toast" role="status"></div>
-  <script src="app.js?v=1.10"></script>
+  <script src="app.js?v=1.11"></script>
 </body>
 </html>

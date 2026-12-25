@@ -23,9 +23,12 @@ let editorPlatformCounts = {};
 let editorWatchedEpisodes = new Set();
 let editorCategories = new Set();
 let editorBookRead = false;
+let editorSerializationStatus = 'ongoing';
 let customLibraryOptions = loadLibraryOptionLists();
 let filterPlatforms = new Set();
 let filterCategories = new Set();
+let filterStatuses = new Set();
+let selectedCalendarDate = null;
 let exportKind = 'backup';
 let pendingImportData = null;
 rememberCustomOptionsFromShows(shows);
@@ -98,6 +101,7 @@ function activeLibrary() { return libraries.find(library=>library.id===activeLib
 function normalizeForLibrary(show,libraryId,source=show) {
   const normalized=show?.platforms && show?.watchedEpisodes && show?.upcoming ? show : normalizeShow(show);
   if (libraryId!==BOOK_LIBRARY_ID) return normalized;
+  normalized.serializationStatus=['ongoing','completed'].includes(source?.serializationStatus) ? source.serializationStatus : 'completed';
   normalized.read=Object.hasOwn(source || {},'read') ? Boolean(source.read) : normalized.watchedEpisodes.length>0;
   normalized.platforms=normalized.platforms.map(platform=>({...platform,episodes:0})); normalized.watchedEpisodes=[]; normalized.upcoming=[];
   return normalized;
@@ -106,7 +110,7 @@ function normalizeForLibrary(show,libraryId,source=show) {
 function switchLibrary(id) {
   if (!libraries.some(library=>library.id===id)) return;
   persist(); activeLibraryId=id; localStorage.setItem(ACTIVE_LIBRARY_KEY,id); shows=activeLibrary().shows;
-  filterPlatforms.clear(); filterCategories.clear(); $('#searchInput').value=''; render(); renderLibraryManager(); closeSheets();
+  filterPlatforms.clear(); filterCategories.clear(); filterStatuses.clear(); $('#searchInput').value=''; render(); renderLibraryManager(); closeSheets();
 }
 
 function persistLibraries() {
@@ -148,17 +152,17 @@ function normalizeShow(show) {
   })).filter(item => dateParts(item.time) && item.platforms.length) : (show.nextTime ? [{id:makeId(),platforms:platforms.map(platform=>platform.name),episode:Math.max(1,Number(show.nextEpisode || 1)),time:show.nextTime}] : []);
   return {
     id: show.id || makeId(), title: String(show.title || '未命名电视剧'),
-    platforms, categories:Array.isArray(show.categories) ? [...new Set(show.categories.map(String).filter(Boolean))] : [], watchedEpisodes, upcoming, read:Boolean(show.read)
+    platforms, categories:Array.isArray(show.categories) ? [...new Set(show.categories.map(String).filter(Boolean))] : [], watchedEpisodes, upcoming, read:Boolean(show.read), serializationStatus:['ongoing','completed'].includes(show.serializationStatus)?show.serializationStatus:'ongoing'
   };
 }
 
 function currentEpisodeCount(show) { return Math.max(0, ...show.platforms.map(platform => platform.episodes)); }
 function nextUpcoming(show) { return [...show.upcoming].filter(item => dateParts(item.time)).sort((a,b) => new Date(a.time) - new Date(b.time))[0] || null; }
-function displayEpisodeCount(show) { return Math.max(currentEpisodeCount(show), 0, ...show.upcoming.map(item => item.episode)); }
+function displayEpisodeCount(show) { return show.serializationStatus==='ongoing' ? Math.max(currentEpisodeCount(show), 0, ...show.upcoming.map(item => item.episode)) : currentEpisodeCount(show); }
 
 function releaseDueEpisodes() {
   const now = Date.now(); let changed = false;
-  shows.forEach(show => {
+  shows.filter(show=>show.serializationStatus==='ongoing').forEach(show => {
     const due = show.upcoming.filter(item => dateParts(item.time)?.getTime() <= now);
     if (!due.length) return;
     due.forEach(item => {
@@ -195,6 +199,13 @@ function formatRelease(value) {
   return new Intl.DateTimeFormat('zh-CN', {month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}).format(date);
 }
 
+function calendarDateKey(value) {
+  const date=value instanceof Date ? value : dateParts(value);
+  if (!date) return '';
+  const pad=number=>String(number).padStart(2,'0');
+  return `${date.getFullYear()}-${pad(date.getMonth()+1)}-${pad(date.getDate())}`;
+}
+
 function render() {
   releaseDueEpisodes();
   $('#activeLibraryName').textContent=activeLibrary().name;
@@ -213,9 +224,10 @@ function renderLibrary() {
     const matchesSearch=!query || show.title.toLowerCase().includes(query);
     const matchesPlatform=!filterPlatforms.size || show.platforms.some(platform=>filterPlatforms.has(platform.name));
     const matchesCategory=!filterCategories.size || show.categories.some(category=>filterCategories.has(category));
-    return matchesSearch && matchesPlatform && matchesCategory;
+    const matchesStatus=!filterStatuses.size || filterStatuses.has(show.serializationStatus);
+    return matchesSearch && matchesPlatform && matchesCategory && matchesStatus;
   });
-  const filterCount=filterPlatforms.size+filterCategories.size;
+  const filterCount=filterPlatforms.size+filterCategories.size+filterStatuses.size;
   $('#openFilters').classList.toggle('active',filterCount>0);
   $('#filterBadge').textContent=filterCount ? String(filterCount) : '';
   $('#libraryGrid').innerHTML = list.length ? list.map(show => {
@@ -223,8 +235,8 @@ function renderLibrary() {
     const platformTags=show.platforms.map(p => `<span class="platform-tag">${escapeHtml(p.name)}${isBookLibrary ? '' : ` ${p.episodes}集`}</span>`).join('');
     const episodeStrip=!isBookLibrary && current ? `<span class="card-episode-strip" aria-label="集数记录">${Array.from({length:current},(_,index)=>{ const episode=index+1; return `<button type="button" class="card-episode ${show.watchedEpisodes.includes(episode)?'watched':''}" data-card-episode="${episode}" data-show-id="${escapeHtml(show.id)}" aria-label="第${episode}集${show.watchedEpisodes.includes(episode)?'已看':'未看'}">${episode}</button>`; }).join('')}</span>` : '';
     return `<article class="show-card ${isBookLibrary?'book-card':''}" data-id="${escapeHtml(show.id)}" role="button" tabindex="0">
-      <span class="show-info"><h4>${escapeHtml(show.title)}</h4>${show.categories.length ? `<span class="record-categories">${show.categories.map(category=>`<span>${escapeHtml(category)}</span>`).join('')}</span>` : ''}<span class="platforms">${platformTags}</span>
-      ${isBookLibrary ? '' : `${episodeStrip}<span class="compact-progress">观看 <b>${watched}/${current}</b></span><span class="next-release">${next ? `预上线：${escapeHtml(next.platforms.join(' · '))} · ${escapeHtml(formatRelease(next.time))} · 第 ${next.episode} 集` : '暂无预上线记录'}</span>`}</span>${isBookLibrary ? `<button type="button" class="book-read-toggle ${show.read?'read':''}" data-read-id="${escapeHtml(show.id)}">${show.read?'已看':'未看'}</button>` : ''}</article>`;
+      <span class="show-info"><h4>${escapeHtml(show.title)} <span class="serialization-badge ${show.serializationStatus}">${show.serializationStatus==='completed'?'已完结':'连载中'}</span></h4>${show.categories.length ? `<span class="record-categories">${show.categories.map(category=>`<span>${escapeHtml(category)}</span>`).join('')}</span>` : ''}<span class="platforms">${platformTags}</span>
+      ${isBookLibrary ? '' : `${episodeStrip}<span class="compact-progress">观看 <b>${watched}/${current}</b></span>${show.serializationStatus==='ongoing' ? `<span class="next-release">${next ? `预上线：${escapeHtml(next.platforms.join(' · '))} · ${escapeHtml(formatRelease(next.time))} · 第 ${next.episode} 集` : '暂无预上线记录'}</span>` : ''}`}</span>${isBookLibrary ? `<button type="button" class="book-read-toggle ${show.read?'read':''}" data-read-id="${escapeHtml(show.id)}">${show.read?'已看':'未看'}</button>` : ''}</article>`;
   }).join('') : shows.length ? '<div class="empty-state"><b>没有符合条件的记录</b><span>请修改搜索内容或筛选条件</span></div>' : '<div class="empty-state"><b>还没有记录</b><span>点击右上角＋添加第一条</span></div>';
   $$('.show-card').forEach(card => {
     card.onclick = () => openDetail(card.dataset.id);
@@ -235,22 +247,28 @@ function renderLibrary() {
 }
 
 function renderCalendar() {
-  if (activeLibraryId===BOOK_LIBRARY_ID) { $('#calendarList').innerHTML='<div class="empty-state"><b>书库不记录集数</b><span>请在书库列表直接切换已看或未看</span></div>'; return; }
+  if (activeLibraryId===BOOK_LIBRARY_ID) { $('#calendarWeekStrip').hidden=true; $('#calendarDaySummary').hidden=true; $('#calendarList').innerHTML='<div class="empty-state"><b>书库不记录集数</b><span>请在书库列表直接切换已看或未看</span></div>'; return; }
+  $('#calendarWeekStrip').hidden=false; $('#calendarDaySummary').hidden=false;
   const today = new Date();
-  const scheduled = shows.flatMap(show => show.upcoming.map(item => ({show,item}))).filter(entry => dateParts(entry.item.time)).sort((a,b) => new Date(a.item.time) - new Date(b.item.time));
-  if (!scheduled.length) { $('#calendarList').innerHTML = '<div class="empty-state"><b>还没有排播记录</b><span>添加库记录即可添加预计上线时间</span></div>'; return; }
-  const groups = new Map();
-  scheduled.forEach(entry => {
-    const date = new Date(entry.item.time); const key = `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
-    if (!groups.has(key)) groups.set(key, {date, entries:[]}); groups.get(key).entries.push(entry);
-  });
-  $('#calendarList').innerHTML = [...groups.values()].map(group => {
-    const isToday = group.date.toDateString() === today.toDateString();
-    const label = `${isToday ? '今天 · ' : ''}${new Intl.DateTimeFormat('zh-CN',{month:'long',day:'numeric',weekday:'short'}).format(group.date)}`;
-    return `<div class="calendar-date-label">${label}</div>${group.entries.map(({show,item}) => {
+  today.setHours(0,0,0,0);
+  const scheduled = shows.filter(show=>show.serializationStatus==='ongoing').flatMap(show => show.upcoming.map(item => ({show,item}))).filter(entry => dateParts(entry.item.time)).sort((a,b) => new Date(a.item.time) - new Date(b.item.time));
+  const week=Array.from({length:7},(_,index)=>{ const date=new Date(today); date.setDate(today.getDate()+index); return date; });
+  const weekKeys=week.map(calendarDateKey);
+  if (selectedCalendarDate!=='all' && !weekKeys.includes(selectedCalendarDate)) selectedCalendarDate=weekKeys[0];
+  const counts=new Map(); scheduled.forEach(entry=>{ const key=calendarDateKey(entry.item.time); counts.set(key,(counts.get(key)||0)+1); });
+  const weekdays=['日','一','二','三','四','五','六'];
+  $('#calendarWeekStrip').innerHTML=week.map((date,index)=>{ const key=weekKeys[index]; const count=counts.get(key)||0; return `<button type="button" class="day ${key===selectedCalendarDate?'active':''} ${count?'has-events':''}" data-calendar-date="${key}" aria-label="${index===0?'今天':`星期${weekdays[date.getDay()]}`}，${date.getMonth()+1}月${date.getDate()}日，${count}条上线安排"><small>${index===0?'今天':`周${weekdays[date.getDay()]}`}</small><b>${date.getDate()}</b><span class="day-plan-count">${count || ''}</span></button>`; }).join('');
+  $$('#calendarWeekStrip [data-calendar-date]').forEach(button=>button.onclick=()=>{ selectedCalendarDate=button.dataset.calendarDate; renderCalendar(); });
+  const showingAll=selectedCalendarDate==='all';
+  const selectedDate=showingAll ? null : week[weekKeys.indexOf(selectedCalendarDate)];
+  const selectedEntries=showingAll ? scheduled : scheduled.filter(entry=>calendarDateKey(entry.item.time)===selectedCalendarDate);
+  const selectedLabel=showingAll ? '全部上线计划' : new Intl.DateTimeFormat('zh-CN',{month:'long',day:'numeric',weekday:'short'}).format(selectedDate);
+  $('#calendarDaySummary').innerHTML=`<div><b>${!showingAll&&selectedCalendarDate===weekKeys[0]?'今天 · ':''}${selectedLabel}</b><span>${selectedEntries.length} 条安排</span></div><button type="button" class="show-all-plans ${showingAll?'active':''}" id="calendarShowAll">全部计划</button>`;
+  $('#calendarShowAll').onclick=()=>{ selectedCalendarDate='all'; renderCalendar(); };
+  if (!selectedEntries.length) { $('#calendarList').innerHTML = `<div class="empty-state"><b>${showingAll?'还没有上线计划':'这一天没有上线安排'}</b><span>${scheduled.length ? '点击上方有数字标记的日期查看' : '添加库记录即可添加预计上线时间'}</span></div>`; return; }
+  $('#calendarList').innerHTML = selectedEntries.map(({show,item}) => {
       const time = new Intl.DateTimeFormat('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(item.time));
       return `<div class="calendar-group"><div class="time">${time}</div><button class="calendar-event" data-id="${escapeHtml(show.id)}" data-upcoming-id="${escapeHtml(item.id)}"><h4>${escapeHtml(show.title)}</h4><p>${escapeHtml(item.platforms.join(' · '))} · 第 ${item.episode} 集</p></button></div>`;
-    }).join('')}`;
   }).join('');
   $$('.calendar-event').forEach(card => card.onclick = () => openSchedule(card.dataset.id,card.dataset.upcomingId));
 }
@@ -265,8 +283,9 @@ function renderFilterChoices() {
   };
   renderGroup('#filterPlatformChoices',platformOptions,filterPlatforms,'platform');
   renderGroup('#filterCategoryChoices',categoryOptions,filterCategories,'category');
+  $('#filterStatusChoices').innerHTML=[['ongoing','连载中'],['completed','已完结']].map(([value,label])=>`<button type="button" class="platform-choice ${filterStatuses.has(value)?'selected':''}" data-filter-type="status" data-filter-value="${value}">${label}</button>`).join('');
   $$('#filterSheet [data-filter-type]').forEach(button=>button.onclick=()=>{
-    const set=button.dataset.filterType === 'platform' ? filterPlatforms : filterCategories;
+    const set=button.dataset.filterType === 'platform' ? filterPlatforms : button.dataset.filterType === 'category' ? filterCategories : filterStatuses;
     const value=button.dataset.filterValue; if (set.has(value)) set.delete(value); else set.add(value);
     button.classList.toggle('selected',set.has(value)); renderLibrary();
   });
@@ -308,7 +327,7 @@ function openDetail(id) {
   $('#detailContent').innerHTML = `<div class="detail-head"><div><h2>${escapeHtml(show.title)}</h2><p>目前 ${current} 集 · ${show.platforms.length} 个平台</p></div></div>
     <div class="detail-section"><h4>各平台上线进度</h4>${show.platforms.map(p => `<div class="platform-row"><b>${escapeHtml(p.name)}</b><span>目前已上线</span><em>${p.episodes} 集</em></div>`).join('')}</div>
     <div class="detail-section"><h4>集数记录</h4><div class="episode-picker detail-episodes">${displayCount ? Array.from({length:displayCount},(_,index) => { const episode=index+1; const locked=episode>current; return `<button type="button" class="episode-dot ${locked ? 'locked' : show.watchedEpisodes.includes(episode) ? 'watched' : ''}" data-detail-episode="${episode}" ${locked?'disabled':''}>${episode}</button>`; }).join('') : '<span class="picker-empty">请先设置平台目前集数</span>'}</div></div>
-    <div class="detail-section"><h4>预上线</h4>${show.upcoming.length ? [...show.upcoming].sort((a,b)=>new Date(a.time)-new Date(b.time)).map(item => `<div class="platform-row"><b>${escapeHtml(item.platforms.join(' · '))}</b><span>${escapeHtml(formatRelease(item.time))}</span><em>第 ${item.episode} 集</em></div>`).join('') : '<span class="picker-empty">暂无预上线记录</span>'}</div>
+    ${show.serializationStatus==='ongoing' ? `<div class="detail-section"><h4>预上线</h4>${show.upcoming.length ? [...show.upcoming].sort((a,b)=>new Date(a.time)-new Date(b.time)).map(item => `<div class="platform-row"><b>${escapeHtml(item.platforms.join(' · '))}</b><span>${escapeHtml(formatRelease(item.time))}</span><em>第 ${item.episode} 集</em></div>`).join('') : '<span class="picker-empty">暂无预上线记录</span>'}</div>` : ''}
     <div class="detail-actions"><button class="secondary-button" id="editCurrent">编辑</button><button class="detail-delete" id="deleteCurrent">删除</button></div>`;
   $$('#detailContent [data-detail-episode]:not(:disabled)').forEach(button => button.onclick = () => {
     toggleWatchedEpisode(show,Number(button.dataset.detailEpisode)); openDetail(id);
@@ -411,6 +430,15 @@ function toInputDate(value) {
   return `${date.getFullYear()}-${pad(date.getMonth()+1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
+function renderSerializationChoices() {
+  $$('#serializationChoices [data-serialization-status]').forEach(button => {
+    const selected=button.dataset.serializationStatus===editorSerializationStatus;
+    button.classList.toggle('selected',selected);
+    button.setAttribute('aria-pressed',String(selected));
+    button.onclick=()=>{ editorSerializationStatus=button.dataset.serializationStatus; renderSerializationChoices(); };
+  });
+}
+
 function openEditor(show = null) {
   const form = $('#editorForm'); form.reset();
   const isBookLibrary=activeLibraryId===BOOK_LIBRARY_ID;
@@ -426,7 +454,8 @@ function openEditor(show = null) {
   editorWatchedEpisodes = new Set(show?.watchedEpisodes || []);
   editorCategories = new Set(show?.categories || []);
   editorBookRead = Boolean(show?.read);
-  renderPlatformEditor(); renderCategoryEditor(); renderWatchedPicker();
+  editorSerializationStatus=show?.serializationStatus || (isBookLibrary ? 'completed' : 'ongoing');
+  renderSerializationChoices(); renderPlatformEditor(); renderCategoryEditor(); renderWatchedPicker();
   openSheet('#editorSheet');
 }
 
@@ -438,7 +467,7 @@ $('#editorForm').onsubmit = event => {
   const selectedPlatforms = Object.keys(editorPlatformCounts);
   const isBookLibrary=activeLibraryId===BOOK_LIBRARY_ID;
   const upcoming = isBookLibrary ? [] : (existing?.upcoming || []).map(item => ({...item,platforms:item.platforms.filter(name=>selectedPlatforms.includes(name))})).filter(item=>item.platforms.length);
-  const next = normalizeShow({id,title:form.elements.title.value.trim(),platforms:Object.entries(editorPlatformCounts).map(([name,episodes])=>({name,episodes:isBookLibrary?0:episodes})),categories:[...editorCategories],watchedEpisodes:isBookLibrary?[]:[...editorWatchedEpisodes],upcoming,read:isBookLibrary&&editorBookRead});
+  const next = normalizeShow({id,title:form.elements.title.value.trim(),platforms:Object.entries(editorPlatformCounts).map(([name,episodes])=>({name,episodes:isBookLibrary?0:episodes})),categories:[...editorCategories],watchedEpisodes:isBookLibrary?[]:[...editorWatchedEpisodes],upcoming,read:isBookLibrary&&editorBookRead,serializationStatus:editorSerializationStatus});
   const index = shows.findIndex(show => show.id === id); if (index < 0) shows.unshift(next); else shows[index] = next;
   persist(); render(); closeSheets(); toast('已保存');
 };
@@ -467,10 +496,11 @@ function updateScheduleEpisode() {
 
 function openSchedule(showId = null,upcomingId = null) {
   if (activeLibraryId===BOOK_LIBRARY_ID) { toast('书库只记录已看和未看，不使用集数'); return; }
-  if (!shows.length) { toast('请先在剧库添加一条记录'); showPage('libraryPage'); return; }
+  const ongoingShows=shows.filter(show=>show.serializationStatus==='ongoing');
+  if (!ongoingShows.length) { toast('请先添加一条连载中的剧库记录'); showPage('libraryPage'); return; }
   const form = $('#scheduleForm'); form.reset();
-  $('#scheduleShow').innerHTML = shows.map(show => `<option value="${escapeHtml(show.id)}">${escapeHtml(show.title)}</option>`).join('');
-  const sourceShow = shows.find(show => show.id === showId);
+  $('#scheduleShow').innerHTML = ongoingShows.map(show => `<option value="${escapeHtml(show.id)}">${escapeHtml(show.title)}</option>`).join('');
+  const sourceShow = ongoingShows.find(show => show.id === showId);
   const upcoming = sourceShow?.upcoming.find(item => item.id === upcomingId);
   form.elements.upcomingId.value = upcoming?.id || '';
   form.elements.originalShowId.value = sourceShow?.id || '';
@@ -490,6 +520,7 @@ $('#scheduleDelete').onclick = () => {
 $('#scheduleForm').onsubmit = event => {
   event.preventDefault(); const form=event.currentTarget; const show=shows.find(item=>item.id===form.elements.showId.value);
   if (!show) { toast('找不到这条剧库记录'); return; }
+  if (show.serializationStatus!=='ongoing') { toast('只有连载中的记录可以添加上线安排'); return; }
   const platforms=$$('#schedulePlatformChoices .selected').map(button=>button.dataset.schedulePlatform); const episode=Math.max(1,Number(form.elements.episode.value));
   if (!platforms.length) { toast('请至少选择一个播放平台'); return; }
   const time=form.elements.time.value ? new Date(form.elements.time.value).toISOString() : null;
@@ -625,7 +656,7 @@ $('#settingsCategoryInput').onkeydown = event => { if (event.key==='Enter') { ev
 $('#openLibraryManager').onclick = () => { renderLibraryManager(); openSheet('#libraryManagerSheet'); };
 $('#searchInput').oninput = renderLibrary; $('#exportShared').onclick = () => openExportSelection('shared'); $('#exportBackup').onclick = () => openExportSelection('backup');
 $('#openFilters').onclick = openFilters;
-$('#clearFilters').onclick = () => { filterPlatforms.clear(); filterCategories.clear(); renderFilterChoices(); renderLibrary(); };
+$('#clearFilters').onclick = () => { filterPlatforms.clear(); filterCategories.clear(); filterStatuses.clear(); renderFilterChoices(); renderLibrary(); };
 $('#applyFilters').onclick = closeSheets;
 $('#toggleExportAll').onclick = () => { const inputs=$$('#exportRecordList .export-record input'); const selectAll=inputs.some(input=>!input.checked); inputs.forEach(input=>{ input.checked=selectAll; }); updateExportSelection(); };
 $('#confirmExport').onclick = async () => { const selectedKeys=$$('#exportRecordList .export-record input:checked').map(input=>input.value); if (!selectedKeys.length) { toast('请至少选择一条记录'); return; } closeSheets(); await exportData(exportKind,selectedKeys); };
