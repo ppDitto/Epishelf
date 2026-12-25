@@ -1,6 +1,6 @@
-const CACHE = 'epishelf-v1.12';
+const CACHE = 'epishelf-v1.13';
 const ASSETS = [
-  './', './index.html', './styles.css?v=1.12', './app.js?v=1.12', './manifest.webmanifest',
+  './', './index.html', './styles.css?v=1.13', './app.js?v=1.13', './manifest.webmanifest',
   './icons/icon.svg', './icons/icon-180.png', './icons/icon-192.png',
   './icons/icon-512.png', './icons/icon-maskable-512.png'
 ];
